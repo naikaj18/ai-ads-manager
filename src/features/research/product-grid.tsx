@@ -19,7 +19,7 @@ export function ProductGrid({ products, total }: { products: Product[]; total: n
             <li key={p.id} className="group space-y-2">
               <div className="relative aspect-[3/4] overflow-hidden rounded-xl border border-line bg-card">
                 {image ? (
-                  <img src={image.src} alt={p.title} loading="lazy" className="size-full object-cover transition duration-500 group-hover:scale-105" />
+                  <img src={image.src} alt={p.title} loading="lazy" className="size-full bg-white object-contain transition duration-500 group-hover:scale-105" />
                 ) : (
                   <div className="grid size-full place-items-center text-xs text-subtle">No photo</div>
                 )}

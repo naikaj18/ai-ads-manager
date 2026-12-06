@@ -20,6 +20,7 @@ import type { AgentMessage } from "./tools";
 const LABELS: Record<string, string> = {
   updateBrandKit: "Update the brand kit",
   setBrief: "Save the campaign focus",
+  findProducts: "Search the catalog",
   proposeConcepts: "Add concepts to the canvas",
   generateAds: "Start generating ads",
   regenerateAd: "Start a new version",
