@@ -26,29 +26,34 @@ async function fetchPhoto(src: string) {
   return Buffer.from(await res.arrayBuffer());
 }
 
-/** White packshot: all four corners near-white. */
-async function isWhiteBg(buf: Buffer) {
-  const { data, info } = await sharp(buf).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-  const px = (x: number, y: number) => data.subarray((y * info.width + x) * 3, (y * info.width + x) * 3 + 3);
+/** Background pixel of a packshot: transparent (an already cut-out PNG) or near-white. RGBA data. */
+const isBg = (data: Buffer, i: number, min: number) =>
+  data[i * 4 + 3] < 16 || (data[i * 4] > min && data[i * 4 + 1] > min && data[i * 4 + 2] > min);
+
+const rgba = (buf: Buffer) => sharp(buf).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+
+/** Packshot: all four corners transparent or near-white. */
+export async function isPackshot(buf: Buffer) {
+  const { data, info } = await rgba(buf);
   const corners = [[2, 2], [info.width - 3, 2], [2, info.height - 3], [info.width - 3, info.height - 3]];
-  return corners.every(([x, y]) => [...px(x, y)].every((v) => v > 235));
+  return corners.every(([x, y]) => isBg(data, y * info.width + x, 235));
 }
 
 /**
- * Flood-fill near-white from the borders to transparent: a deterministic cut-out, so the product's own pixels are untouched.
+ * Flood-fill background from the borders to transparent: a deterministic cut-out, so the product's own pixels are untouched.
  * Threshold 220 also removes the soft grey drop shadow (the bake-off's halo); a 1px alpha blur feathers the edge.
+ * A PNG's own transparency is kept.
  */
 export async function cutout(buf: Buffer) {
-  const { data, info } = await sharp(buf).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { data, info } = await rgba(buf);
   const { width: w, height: h } = info;
   const alpha = new Uint8Array(w * h).fill(255);
-  const white = (i: number) => data[i * 3] > 220 && data[i * 3 + 1] > 220 && data[i * 3 + 2] > 220;
   const stack: number[] = [];
   for (let x = 0; x < w; x++) stack.push(x, (h - 1) * w + x);
   for (let y = 0; y < h; y++) stack.push(y * w, y * w + w - 1);
   while (stack.length) {
     const i = stack.pop()!;
-    if (alpha[i] === 0 || !white(i)) continue;
+    if (alpha[i] === 0 || !isBg(data, i, 220)) continue;
     alpha[i] = 0;
     const x = i % w;
     if (x > 0) stack.push(i - 1);
@@ -57,12 +62,9 @@ export async function cutout(buf: Buffer) {
     if (i < w * (h - 1)) stack.push(i + w);
   }
   const mask = await sharp(Buffer.from(alpha), { raw: { width: w, height: h, channels: 1 } }).blur(1).extractChannel(0).raw().toBuffer();
-  const rgba = Buffer.alloc(w * h * 4);
-  for (let i = 0; i < w * h; i++) {
-    data.copy(rgba, i * 4, i * 3, i * 3 + 3);
-    rgba[i * 4 + 3] = mask[i];
-  }
-  return sharp(rgba, { raw: { width: w, height: h, channels: 4 } }).trim().png().toBuffer();
+  const out = Buffer.from(data);
+  for (let i = 0; i < w * h; i++) out[i * 4 + 3] = Math.min(mask[i], data[i * 4 + 3]);
+  return sharp(out, { raw: { width: w, height: h, channels: 4 } }).trim().png().toBuffer();
 }
 
 /** Lifestyle photo kept as-is inside the product slot, all four edges feathered so the extended scene blends in. */
@@ -77,15 +79,16 @@ async function lifestyleLayer(buf: Buffer) {
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const edge = Math.min(x, y, w - 1 - x, h - 1 - y);
-      if (edge < FEATHER) data[(y * w + x) * 4 + 3] = Math.round((255 * edge) / FEATHER);
+      const i = (y * w + x) * 4 + 3;
+      if (edge < FEATHER) data[i] = Math.min(data[i], Math.round((255 * edge) / FEATHER));
     }
   return sharp(data, { raw: { width: w, height: h, channels: 4 } }).png().toBuffer();
 }
 
-/** Prefer a white packshot (cut out and placed in the product slot); otherwise extend a lifestyle photo; otherwise no product. */
+/** Prefer a packshot (white or transparent background, cut out and placed in the product slot); otherwise extend a lifestyle photo; otherwise no product. */
 export async function prepare(images: ProductImage[]): Promise<Prepared> {
   const photos = (await Promise.all(images.slice(0, MAX_PHOTOS).map((i) => fetchPhoto(i.src)))).filter((b) => b !== null);
-  const flags = await Promise.all(photos.map((p) => isWhiteBg(p).catch(() => false)));
+  const flags = await Promise.all(photos.map((p) => isPackshot(p).catch(() => false)));
   const grey = layer({ ...BG, alpha: 1 });
   const clear = layer({ r: 0, g: 0, b: 0, alpha: 0 });
   const packshot = photos[flags.indexOf(true)];
