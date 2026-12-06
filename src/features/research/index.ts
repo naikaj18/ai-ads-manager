@@ -42,10 +42,14 @@ export async function collect(origin: string): Promise<Raw> {
 /** Raw research is shared across workspaces per domain for a day; it holds only public store data. */
 async function collectCached(domain: string, origin: string): Promise<Raw> {
   const cache = admin();
-  const { data } = await cache.from("store_cache").select("data, fetched_at").eq("domain", domain).maybeSingle();
+  const { data, error } = await cache.from("store_cache").select("data, fetched_at").eq("domain", domain).maybeSingle();
+  if (error) console.error("store cache unavailable", domain, error.message);
   if (data && Date.now() - Date.parse(data.fetched_at) < CACHE_MS) return data.data as unknown as Raw;
   const raw = await collect(origin);
-  await cache.from("store_cache").upsert({ domain, data: raw as unknown as NonNullable<Json>, fetched_at: new Date().toISOString() });
+  const { error: saveError } = await cache
+    .from("store_cache")
+    .upsert({ domain, data: raw as unknown as NonNullable<Json>, fetched_at: new Date().toISOString() });
+  if (saveError) console.error("store cache not saved", domain, saveError.message);
   return raw;
 }
 

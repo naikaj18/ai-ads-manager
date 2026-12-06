@@ -41,7 +41,7 @@ async function Campaign({ params }: { params: Promise<{ id: string }> }) {
       .order("created_at"),
   ]);
   const paths = (ads ?? []).flatMap((a) => a.variants.flatMap((v) => (v.png_path ? [v.png_path] : [])));
-  const [view, download] = await Promise.all([signedUrls(paths), signedUrls(paths, true)]);
+  const [view, download] = await Promise.all([signedUrls(supabase, paths), signedUrls(supabase, paths, true)]);
   const cards = (ads ?? []).map((a) => {
     const concept = a.concept as Concept;
     const versions: Version[] = [...a.variants]
@@ -89,7 +89,7 @@ async function Campaign({ params }: { params: Promise<{ id: string }> }) {
         <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="font-display text-4xl tracking-tight">Canvas</h2>
           <p className="text-sm text-subtle">
-            {PHASE[campaign.phase]}
+            {working ? PHASE.generating : campaign.phase === "generating" ? PHASE.reviewing : PHASE[campaign.phase]}
             {cards.some((c) => c.versions.length) && ` · ${approved} of ${cards.filter((c) => c.versions.length).length} approved`}
           </p>
         </div>

@@ -8,7 +8,7 @@ import { kickoff, saveChat } from "@/features/agent/chat-store";
 import { loadCampaign } from "@/features/agent/state";
 import { Concept } from "@/features/creative/concepts";
 import { editKit } from "@/features/research/kit-edit";
-import { editCopy, generate, regenerate } from "./generate";
+import { editCopy, generate, regenerate, retry } from "./generate";
 
 const id = z.string().uuid();
 const hex = z.string().regex(/^#[0-9a-f]{6}$/i);
@@ -97,5 +97,10 @@ export async function setApproved(variantId: string, approved: boolean) {
   const supabase = await db();
   await supabase.from("variants").update({ approved_at: approved ? new Date().toISOString() : null }).eq("id", id.parse(variantId));
   await track(supabase, approved ? "approved" : "unapproved", { variantId });
+  refresh();
+}
+
+export async function retryAd(adId: string) {
+  await retry(await db(), id.parse(adId));
   refresh();
 }

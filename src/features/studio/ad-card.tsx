@@ -1,6 +1,6 @@
 "use client";
 import { useState, useTransition } from "react";
-import { editAdCopy, regenerateWithFeedback, setApproved } from "./actions";
+import { editAdCopy, regenerateWithFeedback, retryAd, setApproved } from "./actions";
 
 export interface Version {
   id: string;
@@ -51,7 +51,7 @@ export function AdCard({ adId, product, versions }: { adId: string; product: str
         ) : (
           <div className="flex size-full flex-col items-center justify-center gap-2 p-6 text-center">
             {v.status === "failed" ? (
-              <p className="text-sm text-red-800">This version failed. Regenerate it below.</p>
+              <p className="text-sm text-red-800">This version failed.</p>
             ) : (
               <>
                 <span className="size-2 animate-ping rounded-full bg-signal" />
@@ -105,10 +105,15 @@ export function AdCard({ adId, product, versions }: { adId: string; product: str
           </button>
         </div>
       )}
-      {v.status === "failed" && mode === "idle" && (
-        <button onClick={() => setMode("feedback")} className="self-start rounded-full border border-line px-3.5 py-1.5 text-xs hover:border-ink">
-          Regenerate
-        </button>
+      {v.status === "failed" && index === 0 && mode === "idle" && (
+        <div className="flex gap-2">
+          <button onClick={() => run(() => retryAd(adId))} disabled={pending} className="rounded-full bg-ink px-3.5 py-1.5 text-xs font-medium text-paper">
+            Try again
+          </button>
+          <button onClick={() => setMode("feedback")} className="rounded-full border border-line px-3.5 py-1.5 text-xs hover:border-ink">
+            Regenerate with feedback
+          </button>
+        </div>
       )}
 
       {mode === "edit" && (

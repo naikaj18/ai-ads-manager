@@ -20,7 +20,7 @@ const MAX_GREY = 0.08;
 const asJson = (layout: Layout) => layout as unknown as NonNullable<Json>;
 
 /** Brand logo as a PNG in storage. Null when missing or unreadable: the ad then shows the brand name instead. */
-async function ensureLogo(workspaceId: string, brandId: string, url: string | null | undefined): Promise<Logo | null> {
+async function ensureLogo(supabase: Db, workspaceId: string, brandId: string, url: string | null | undefined): Promise<Logo | null> {
   if (!url) return null;
   try {
     const res = await safeFetch(url, {}, 10_000);
@@ -38,7 +38,7 @@ async function ensureLogo(workspaceId: string, brandId: string, url: string | nu
         opaque++;
       }
     const path = `${workspaceId}/brands/${brandId}/logo.png`;
-    await put(path, png);
+    await put(supabase, path, png);
     return { path, light: opaque > 0 && sum / opaque > 0.85 };
   } catch (e) {
     console.error("logo unavailable", url, e);
@@ -87,10 +87,10 @@ async function paintVariant(supabase: Db, id: string) {
       return null;
     });
     const scene = painted ?? (await studio(prepared.keep, layout.colors.background));
-    const logo = layout.logoPath ? await get(layout.logoPath).catch(() => null) : null;
+    const logo = layout.logoPath ? await get(supabase, layout.logoPath).catch(() => null) : null;
     const png = await render(layout, scene, logo);
     const base = `${v.workspace_id}/${id}`;
-    await Promise.all([put(`${base}/scene.png`, scene), put(`${base}/ad.png`, png)]);
+    await Promise.all([put(supabase, `${base}/scene.png`, scene), put(supabase, `${base}/ad.png`, png)]);
     const style = painted ? "scene" : "studio";
     await supabase
       .from("variants")
@@ -127,7 +127,7 @@ export async function generate(supabase: Db, campaignId: string, adIds: string[]
   const fresh = (ads ?? []).filter((a) => a.variants.length === 0);
   if (!fresh.length) return [];
   const kit = campaign.brands.kit as Partial<Kit>;
-  const logo = await ensureLogo(campaign.workspace_id, campaign.brand_id, kit.logo?.value);
+  const logo = await ensureLogo(supabase, campaign.workspace_id, campaign.brand_id, kit.logo?.value);
   const { data: variants, error: insertError } = await supabase
     .from("variants")
     .insert(
@@ -166,7 +166,10 @@ export async function editCopy(supabase: Db, adId: string, copy: { headline?: st
     ...copy,
     locked: { headline: parent.layout.locked.headline || !!copy.headline, cta: parent.layout.locked.cta || !!copy.cta },
   };
-  const [scene, logo] = await Promise.all([get(parent.scene_path), layout.logoPath ? get(layout.logoPath).catch(() => null) : null]);
+  const [scene, logo] = await Promise.all([
+    get(supabase, parent.scene_path),
+    layout.logoPath ? get(supabase, layout.logoPath).catch(() => null) : null,
+  ]);
   const png = await render(layout, scene, logo);
   const summary = [copy.headline && "headline", copy.cta && "button"].filter(Boolean).join(" and ");
   const { data: v, error } = await supabase
@@ -176,7 +179,7 @@ export async function editCopy(supabase: Db, adId: string, copy: { headline?: st
     .single();
   if (error) throw new Error(error.message);
   const pngPath = `${parent.workspace_id}/${v.id}/ad.png`;
-  await put(pngPath, png);
+  await put(supabase, pngPath, png);
   await supabase.from("variants").update({ status: "ready", scene_path: parent.scene_path, png_path: pngPath }).eq("id", v.id);
   await track(supabase, "copy_edited", { adId, fields: Object.keys(copy) });
   return v.id;
@@ -198,4 +201,18 @@ export async function regenerate(supabase: Db, adId: string, text: string, voice
   paintLater(supabase, [v.id]);
   await track(supabase, "regenerated", { adId, feedback: text.slice(0, 200) });
   return { variantId: v.id, changeSummary: r.changeSummary };
+}
+
+/** A failed version tries again as-is: same copy and scene, new row. */
+export async function retry(supabase: Db, adId: string) {
+  const parent = await newest(supabase, adId);
+  if (parent.status !== "failed") throw new Error("Only a failed version can be retried.");
+  const { data: v, error } = await supabase
+    .from("variants")
+    .insert({ ad_id: adId, parent_id: parent.id, layout: asJson(parent.layout), change_summary: "Tried again" })
+    .select("id")
+    .single();
+  if (error) throw new Error(error.message);
+  await supabase.from("campaigns").update({ phase: "generating" }).eq("id", parent.ads.campaign_id);
+  paintLater(supabase, [v.id]);
 }
