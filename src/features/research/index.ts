@@ -1,0 +1,130 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { admin } from "@/adapters/db/admin";
+import type { Database, Json } from "@/adapters/db/types";
+import { productsFormat, scrape, type Page } from "@/adapters/firecrawl";
+import { fetchShopify } from "@/adapters/shopify";
+import type { StoreProduct } from "@/core/catalog";
+import { completeness, field, mergeKit, type Kit } from "@/core/kit";
+import { extractProfile, type Profile } from "./extract";
+
+const CACHE_MS = 24 * 3600_000;
+
+type Raw = { shopify: Awaited<ReturnType<typeof fetchShopify>>; page: Page | null; products: StoreProduct[] };
+type BrandRow = { id: string; domain: string; url: string; kit: Json };
+
+function productsFromPage(page: Page | null, origin: string): StoreProduct[] {
+  const abs = (u?: string) => (u ? new URL(u, origin).href : null);
+  return (page?.json?.products ?? []).map((p) => ({
+    externalId: abs(p.url) ?? p.title,
+    title: p.title,
+    description: null,
+    url: abs(p.url),
+    productType: null,
+    tags: [],
+    price: p.price ?? null,
+    compareAtPrice: null,
+    available: true,
+    images: p.image ? [{ src: abs(p.image)! }] : [],
+  }));
+}
+
+export async function collect(origin: string): Promise<Raw> {
+  const shopify = await fetchShopify(origin);
+  const page = await scrape(origin, ["branding", "markdown", ...(shopify ? [] : [productsFormat])]).catch((e) => {
+    console.error("firecrawl scrape failed", origin, e);
+    return null;
+  });
+  if (!shopify && !page) throw new Error("Couldn't read this site. It may be down or block automated visits.");
+  return { shopify, page, products: shopify?.products ?? productsFromPage(page, origin) };
+}
+
+/** Raw research is shared across workspaces per domain for a day; it holds only public store data. */
+async function collectCached(domain: string, origin: string): Promise<Raw> {
+  const cache = admin();
+  const { data } = await cache.from("store_cache").select("data, fetched_at").eq("domain", domain).maybeSingle();
+  if (data && Date.now() - Date.parse(data.fetched_at) < CACHE_MS) return data.data as unknown as Raw;
+  const raw = await collect(origin);
+  await cache.from("store_cache").upsert({ domain, data: raw as unknown as NonNullable<Json>, fetched_at: new Date().toISOString() });
+  return raw;
+}
+
+function buildKit(raw: Raw, p: Profile | null): Kit {
+  const b = raw.page?.branding;
+  const hex = (c?: string) => (c && /^#[0-9a-f]{3,8}$/i.test(c) ? c : null);
+  const https = (u?: string) => (u?.startsWith("http") ? u.replace(/^http:/, "https:") : null);
+  const primary = hex(b?.colors?.primary);
+  const font = (role: string) => b?.fonts?.find((f) => f.role === role)?.family;
+  const heading = font("heading") ?? font("body");
+  const logo = https(b?.logo ?? b?.images?.logo);
+  return {
+    name: field(b?.brandName ?? raw.shopify?.meta.name ?? raw.page?.metadata?.title, "scraped"),
+    // A favicon is not a usable ad logo; leaving it empty makes the checkpoint ask for one.
+    logo: field(logo && !/favicon|\.ico(\?|$)/i.test(logo) ? logo : null, "scraped"),
+    colors: field(
+      primary ? {
+        primary,
+        secondary: hex(b?.colors?.secondary),
+        accent: hex(b?.colors?.accent),
+        background: hex(b?.colors?.background) ?? "#FFFFFF",
+        text: hex(b?.colors?.textPrimary) ?? "#111111",
+      } : null,
+      "scraped",
+    ),
+    fonts: field(heading ? { heading, body: font("body") ?? heading } : null, "scraped"),
+    category: field(p?.category, "inferred"),
+    valueProp: field(p?.valueProp, "inferred", p?.evidence.valueProp),
+    voice: field(p?.voice, "inferred", p?.evidence.voice),
+    audience: field(p?.audience, "inferred", p?.evidence.audience),
+  };
+}
+
+/** Brand kit from raw research. Inferred fields stay empty if extraction fails; the user fills them at the checkpoint. */
+export async function analyze(raw: Raw): Promise<Kit> {
+  const profile = await extractProfile({
+    name: raw.page?.branding?.brandName ?? raw.shopify?.meta.name,
+    description: raw.shopify?.meta.description ?? raw.page?.metadata?.description,
+    markdown: raw.page?.markdown,
+    products: raw.products.map((p) => p.title),
+  }).catch((e) => {
+    console.error("profile extraction failed", e);
+    return null;
+  });
+  return buildKit(raw, profile);
+}
+
+export async function research(db: SupabaseClient<Database>, brand: BrandRow) {
+  try {
+    const raw = await collectCached(brand.domain, brand.url);
+    const kit = mergeKit(brand.kit as Partial<Kit>, await analyze(raw));
+    if (raw.products.length) {
+      const { error } = await db.from("products").upsert(
+        raw.products.map((p) => ({
+          brand_id: brand.id,
+          external_id: p.externalId,
+          title: p.title,
+          description: p.description,
+          url: p.url,
+          product_type: p.productType,
+          tags: p.tags,
+          price: p.price,
+          compare_at_price: p.compareAtPrice,
+          currency: raw.shopify?.meta.currency ?? null,
+          available: p.available,
+          images: p.images,
+        })),
+        { onConflict: "brand_id,external_id" },
+      );
+      if (error) throw new Error(`Saving products failed: ${error.message}`);
+    }
+    const { error } = await db
+      .from("brands")
+      .update({ status: "ready", kit, report: completeness(kit, raw.products), error: null })
+      .eq("id", brand.id);
+    if (error) throw new Error(`Saving brand kit failed: ${error.message}`);
+  } catch (e) {
+    console.error("research failed", brand.domain, e);
+    const message = e instanceof Error ? e.message : "Research failed";
+    await db.from("brands").update({ status: "failed", error: message }).eq("id", brand.id);
+  }
+}

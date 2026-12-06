@@ -1,0 +1,54 @@
+import "server-only";
+import { env } from "@/env";
+
+export type Branding = {
+  brandName?: string;
+  logo?: string;
+  colors?: Record<string, string>;
+  fonts?: { family: string; role?: string }[];
+  images?: { logo?: string; favicon?: string; ogImage?: string };
+};
+
+export type Page = {
+  markdown?: string;
+  rawHtml?: string;
+  branding?: Branding;
+  json?: { products?: { title: string; url?: string; price?: number; image?: string }[] };
+  metadata?: { title?: string; description?: string; language?: string };
+};
+
+export const productsFormat = {
+  type: "json",
+  prompt: "List the products for sale shown on this page, with their page URL, price and main image URL.",
+  schema: {
+    type: "object",
+    properties: {
+      products: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: { title: { type: "string" }, url: { type: "string" }, price: { type: "number" }, image: { type: "string" } },
+          required: ["title"],
+        },
+      },
+    },
+  },
+};
+
+export async function scrape(url: string, formats: unknown[], timeoutMs = 60_000): Promise<Page> {
+  const res = await fetch("https://api.firecrawl.dev/v2/scrape", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${env.FIRECRAWL_API_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ url, formats, onlyMainContent: false, timeout: timeoutMs - 5_000 }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || !body.success) throw new Error(`Firecrawl ${res.status}: ${body.error ?? "scrape failed"}`);
+  return body.data;
+}
+
+/** Fetch a JSON URL through Firecrawl, for stores that rate-limit or block direct requests. */
+export async function fetchJsonVia(url: string) {
+  const { rawHtml = "" } = await scrape(url, ["rawHtml"]);
+  return JSON.parse(rawHtml.slice(rawHtml.indexOf("{"), rawHtml.lastIndexOf("}") + 1));
+}

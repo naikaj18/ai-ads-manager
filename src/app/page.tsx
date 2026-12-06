@@ -1,26 +1,51 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { db } from "@/adapters/db/server";
-import { signOut } from "./login/actions";
+import type { Kit } from "@/core/kit";
+import { ResearchForm } from "@/features/research/research-form";
+import { StatusPill } from "@/features/research/status-pill";
+import { AppHeader } from "./app-header";
 
-async function Account() {
-  const { data } = await (await db()).auth.getClaims();
+async function Brands() {
+  const { data } = await (await db()).from("brands").select("id, domain, status, kit").order("updated_at", { ascending: false });
+  if (!data?.length) return null;
   return (
-    <form action={signOut}>
-      <button className="text-sm text-stone-500 hover:text-stone-900">Sign out {data?.claims.email}</button>
-    </form>
+    <section className="space-y-3">
+      <h2 className="text-xs font-medium uppercase tracking-[0.2em] text-muted">Your brands</h2>
+      <ul className="divide-y divide-line rounded-2xl border border-line bg-card">
+        {data.map((b) => (
+          <li key={b.id}>
+            <Link href={`/brands/${b.id}`} className="flex items-center justify-between px-5 py-4 hover:bg-paper">
+              <span>
+                <span className="font-medium">{(b.kit as Partial<Kit>).name?.value ?? b.domain}</span>
+                <span className="ml-2 text-sm text-muted">{b.domain}</span>
+              </span>
+              <StatusPill status={b.status} />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
 export default function Home() {
   return (
-    <main className="mx-auto max-w-2xl space-y-6 p-10">
-      <header className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold tracking-tight">AI Ads Manager</h1>
+    <>
+      <AppHeader />
+      <main className="mx-auto max-w-3xl space-y-14 px-6 pt-16 pb-24">
+        <section className="space-y-6">
+          <h1 className="font-display text-6xl leading-[0.95] tracking-tight sm:text-7xl">
+            Paste a store.
+            <br />
+            <span className="text-muted">Get ads made from its real products.</span>
+          </h1>
+          <ResearchForm />
+        </section>
         <Suspense>
-          <Account />
+          <Brands />
         </Suspense>
-      </header>
-      <p className="text-stone-500">Store research and ad generation arrive in the next steps.</p>
-    </main>
+      </main>
+    </>
   );
 }
