@@ -3,17 +3,17 @@ import { tool, type InferUITools, type UIDataTypes, type UIMessage } from "ai";
 import { z } from "zod";
 import { track } from "@/adapters/db/events";
 import type { Db } from "@/adapters/db/server";
-import { Concept, saveConcepts } from "@/features/creative/concepts";
+import { Concept, discardConcepts, saveConcepts } from "@/features/creative/concepts";
 import { editKit } from "@/features/research/kit-edit";
 import { editCopy, generate, regenerate } from "@/features/studio/generate";
 import { productLine, sample, type Campaign, type Phase } from "./state";
 
-const ALL: ToolName[] = ["askUser", "updateBrandKit", "setBrief", "findProducts", "proposeConcepts", "generateAds", "regenerateAd", "editCopy"];
+const ALL: ToolName[] = ["askUser", "updateBrandKit", "setBrief", "findProducts", "proposeConcepts", "discardConcepts", "generateAds", "regenerateAd", "editCopy"];
 
 /** Each phase exposes only its tools: no images before the marketer confirms the brand kit. */
 export const PHASE_TOOLS: Record<Phase, ToolName[]> = {
   setup: ["askUser", "updateBrandKit", "setBrief"],
-  concepts: ["askUser", "updateBrandKit", "setBrief", "findProducts", "proposeConcepts", "generateAds"],
+  concepts: ["askUser", "updateBrandKit", "setBrief", "findProducts", "proposeConcepts", "discardConcepts", "generateAds"],
   generating: ALL,
   reviewing: ALL,
   done: ALL,
@@ -77,6 +77,11 @@ export function agentTools(supabase: Db, campaign: Campaign) {
         return { saved };
       },
     }),
+    discardConcepts: tool({
+      description: "Remove concepts that were never generated, e.g. ones the marketer wants replaced. Generated ads are kept.",
+      inputSchema: z.object({ adIds: z.array(z.string().uuid()).min(1).max(10) }),
+      execute: async ({ adIds }) => `Removed ${await discardConcepts(supabase, campaign.id, adIds)} concept(s).`,
+    }),
     generateAds: tool({
       description: "Start painting the first version of these ads (concepts with no version yet). Takes about 30 seconds; the canvas updates by itself.",
       inputSchema: z.object({ adIds: z.array(z.string().uuid()).min(1).max(8) }),
@@ -122,6 +127,7 @@ How you work:
 - The marketer reacts, they don't fill in forms. Keep messages to 1-3 short sentences; the cards and canvas show the details.
 - Phase setup: the marketer must confirm the brand kit (askUser kind confirmKit) before anything else. If they correct the kit in chat, save it with updateBrandKit and ask again.
 - Phase concepts: propose 3-4 varied concepts with proposeConcepts (different products and angles, matching the brief). Then, in guided mode, call askUser kind pickConcepts. In auto mode, call generateAds with all new ad ids right away.
+- When the marketer wants concepts replaced, remove the old ones with discardConcepts.
 - After generation the marketer reviews ads on the canvas. Use regenerateAd for feedback ("warmer light", "more playful headline"), editCopy only for exact wording they dictate.
 
 Rules:

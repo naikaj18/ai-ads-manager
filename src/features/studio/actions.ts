@@ -6,7 +6,7 @@ import { track } from "@/adapters/db/events";
 import { db } from "@/adapters/db/server";
 import { kickoff, saveChat } from "@/features/agent/chat-store";
 import { loadCampaign } from "@/features/agent/state";
-import { Concept } from "@/features/creative/concepts";
+import { Concept, discardConcepts } from "@/features/creative/concepts";
 import { editKit } from "@/features/research/kit-edit";
 import { editCopy, generate, regenerate, retry } from "./generate";
 
@@ -102,5 +102,12 @@ export async function setApproved(variantId: string, approved: boolean) {
 
 export async function retryAd(adId: string) {
   await retry(await db(), id.parse(adId));
+  refresh();
+}
+
+export async function discardConcept(adId: string) {
+  const supabase = await db();
+  const { data } = await supabase.from("ads").select("campaign_id").eq("id", id.parse(adId)).single();
+  if (data) await discardConcepts(supabase, data.campaign_id, [adId]);
   refresh();
 }

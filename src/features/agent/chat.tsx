@@ -22,6 +22,7 @@ const LABELS: Record<string, string> = {
   setBrief: "Save the campaign focus",
   findProducts: "Search the catalog",
   proposeConcepts: "Add concepts to the canvas",
+  discardConcepts: "Remove concepts",
   generateAds: "Start generating ads",
   regenerateAd: "Start a new version",
   editCopy: "Update the copy",

@@ -37,6 +37,18 @@ export async function saveConcepts(supabase: Db, campaign: { id: string; brand_i
   return data.map((ad, i) => ({ adId: ad.id, headline: concepts[i].headline, product: titles.get(concepts[i].productId ?? "") ?? "brand ad" }));
 }
 
+/** Removes concepts that were never generated. Ads with versions stay: they're the marketer's work. */
+export async function discardConcepts(supabase: Db, campaignId: string, adIds: string[]) {
+  const { data, error } = await supabase.from("ads").select("id, variants(id)").eq("campaign_id", campaignId).in("id", adIds);
+  if (error) throw new Error(error.message);
+  const ids = data.filter((a) => !a.variants.length).map((a) => a.id);
+  if (ids.length) {
+    const { error: deleteError } = await supabase.from("ads").delete().in("id", ids);
+    if (deleteError) throw new Error(deleteError.message);
+  }
+  return ids.length;
+}
+
 const Revision = z.object({
   headline: z.string().min(3).max(48).describe("At most 48 characters."),
   cta: z.string().min(2).max(22).describe("1-3 words, at most 22 characters."),
