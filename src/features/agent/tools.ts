@@ -8,13 +8,15 @@ import { editKit } from "@/features/research/kit-edit";
 import { editCopy, generate, regenerate } from "@/features/studio/generate";
 import type { Campaign, Phase } from "./state";
 
+const ALL: ToolName[] = ["askUser", "updateBrandKit", "setBrief", "proposeConcepts", "generateAds", "regenerateAd", "editCopy"];
+
 /** Each phase exposes only its tools: no images before the marketer confirms the brand kit. */
 export const PHASE_TOOLS: Record<Phase, ToolName[]> = {
   setup: ["askUser", "updateBrandKit", "setBrief"],
   concepts: ["askUser", "updateBrandKit", "setBrief", "proposeConcepts", "generateAds"],
-  generating: ["updateBrandKit", "setBrief", "proposeConcepts", "generateAds", "regenerateAd", "editCopy"],
-  reviewing: ["askUser", "updateBrandKit", "setBrief", "proposeConcepts", "generateAds", "regenerateAd", "editCopy"],
-  done: ["updateBrandKit", "setBrief", "proposeConcepts", "generateAds", "regenerateAd", "editCopy"],
+  generating: ALL,
+  reviewing: ALL,
+  done: ALL,
 };
 
 async function ownAd(supabase: Db, campaignId: string, adId: string) {

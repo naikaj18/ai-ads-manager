@@ -55,6 +55,7 @@ export async function revise(
     instructions: [
       "You revise one social ad. Address the newest feedback first, keep earlier feedback that still applies, and change nothing the feedback doesn't ask for.",
       "The scene is a background description for an image model: setting, light, props, mood. Never text, never other products.",
+      "If the feedback is only about the words, return the scene exactly as given, character for character.",
       "Never invent prices, discounts or claims.",
       current.locked.headline ? "The headline is locked by the marketer: return it unchanged." : "",
       current.locked.cta ? "The button text is locked by the marketer: return it unchanged." : "",

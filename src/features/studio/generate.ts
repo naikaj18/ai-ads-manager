@@ -148,7 +148,7 @@ export async function generate(supabase: Db, campaignId: string, adIds: string[]
 async function newest(supabase: Db, adId: string) {
   const { data, error } = await supabase
     .from("variants")
-    .select("id, workspace_id, layout, style, scene_path, status, ads!inner(campaign_id)")
+    .select("id, ad_id, workspace_id, layout, style, scene_path, status, ads!inner(campaign_id)")
     .eq("ad_id", adId)
     .order("created_at", { ascending: false })
     .limit(1)
@@ -157,40 +157,50 @@ async function newest(supabase: Db, adId: string) {
   return { ...data, layout: data.layout as unknown as Layout };
 }
 
-/** Copy edit = new version re-rendered on the same scene: no image call, and the edited text is locked. */
-export async function editCopy(supabase: Db, adId: string, copy: { headline?: string; cta?: string }) {
-  const parent = await newest(supabase, adId);
+/** A copy-only version: re-rendered on the parent's scene, no image call. */
+async function rerender(supabase: Db, parent: Awaited<ReturnType<typeof newest>>, layout: Layout, summary: string) {
   if (!parent.scene_path) throw new Error("Wait for this version to finish before editing it.");
-  const layout: Layout = {
-    ...parent.layout,
-    ...copy,
-    locked: { headline: parent.layout.locked.headline || !!copy.headline, cta: parent.layout.locked.cta || !!copy.cta },
-  };
   const [scene, logo] = await Promise.all([
     get(supabase, parent.scene_path),
     layout.logoPath ? get(supabase, layout.logoPath).catch(() => null) : null,
   ]);
   const png = await render(layout, scene, logo);
-  const summary = [copy.headline && "headline", copy.cta && "button"].filter(Boolean).join(" and ");
   const { data: v, error } = await supabase
     .from("variants")
-    .insert({ ad_id: adId, parent_id: parent.id, layout: asJson(layout), style: parent.style, status: "generating", change_summary: `Edited ${summary}` })
+    .insert({ ad_id: parent.ad_id, parent_id: parent.id, layout: asJson(layout), style: parent.style, status: "generating", change_summary: summary })
     .select("id")
     .single();
   if (error) throw new Error(error.message);
   const pngPath = `${parent.workspace_id}/${v.id}/ad.png`;
   await put(supabase, pngPath, png);
   await supabase.from("variants").update({ status: "ready", scene_path: parent.scene_path, png_path: pngPath }).eq("id", v.id);
-  await track(supabase, "copy_edited", { adId, fields: Object.keys(copy) });
   return v.id;
 }
 
-/** Feedback is saved, then rewrites the copy and scene (keeping locked copy) and paints a new version. */
+/** Copy edit = new version on the same scene, and the edited text is locked. */
+export async function editCopy(supabase: Db, adId: string, copy: { headline?: string; cta?: string }) {
+  const parent = await newest(supabase, adId);
+  const layout: Layout = {
+    ...parent.layout,
+    ...copy,
+    locked: { headline: parent.layout.locked.headline || !!copy.headline, cta: parent.layout.locked.cta || !!copy.cta },
+  };
+  const summary = [copy.headline && "headline", copy.cta && "button"].filter(Boolean).join(" and ");
+  const id = await rerender(supabase, parent, layout, `Edited ${summary}`);
+  await track(supabase, "copy_edited", { adId, fields: Object.keys(copy) });
+  return id;
+}
+
+/** Feedback is saved, then rewrites the copy and scene (keeping locked copy). A new scene is painted; copy-only feedback keeps the scene. */
 export async function regenerate(supabase: Db, adId: string, text: string, voice: string | null) {
   const parent = await newest(supabase, adId);
   await supabase.from("feedback").insert({ variant_id: parent.id, text });
   const r = await revise(parent.layout, await feedbackFor(supabase, adId), voice);
   const layout: Layout = { ...parent.layout, headline: r.headline, cta: r.cta, scene: r.scene };
+  await track(supabase, "regenerated", { adId, feedback: text.slice(0, 200) });
+  if (r.scene === parent.layout.scene && parent.scene_path) {
+    return { variantId: await rerender(supabase, parent, layout, r.changeSummary), changeSummary: r.changeSummary };
+  }
   const { data: v, error } = await supabase
     .from("variants")
     .insert({ ad_id: adId, parent_id: parent.id, layout: asJson(layout), change_summary: r.changeSummary })
@@ -199,7 +209,6 @@ export async function regenerate(supabase: Db, adId: string, text: string, voice
   if (error) throw new Error(error.message);
   await supabase.from("campaigns").update({ phase: "generating" }).eq("id", parent.ads.campaign_id);
   paintLater(supabase, [v.id]);
-  await track(supabase, "regenerated", { adId, feedback: text.slice(0, 200) });
   return { variantId: v.id, changeSummary: r.changeSummary };
 }
 

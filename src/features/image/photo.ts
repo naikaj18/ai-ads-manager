@@ -38,7 +38,7 @@ async function isWhiteBg(buf: Buffer) {
  * Flood-fill near-white from the borders to transparent: a deterministic cut-out, so the product's own pixels are untouched.
  * Threshold 220 also removes the soft grey drop shadow (the bake-off's halo); a 1px alpha blur feathers the edge.
  */
-async function cutout(buf: Buffer) {
+export async function cutout(buf: Buffer) {
   const { data, info } = await sharp(buf).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   const { width: w, height: h } = info;
   const alpha = new Uint8Array(w * h).fill(255);
@@ -56,7 +56,7 @@ async function cutout(buf: Buffer) {
     if (i >= w) stack.push(i - w);
     if (i < w * (h - 1)) stack.push(i + w);
   }
-  const mask = await sharp(Buffer.from(alpha), { raw: { width: w, height: h, channels: 1 } }).blur(1).raw().toBuffer();
+  const mask = await sharp(Buffer.from(alpha), { raw: { width: w, height: h, channels: 1 } }).blur(1).extractChannel(0).raw().toBuffer();
   const rgba = Buffer.alloc(w * h * 4);
   for (let i = 0; i < w * h; i++) {
     data.copy(rgba, i * 4, i * 3, i * 3 + 3);
