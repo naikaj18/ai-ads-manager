@@ -3,12 +3,13 @@ import { generateText } from "ai";
 import { MODELS } from "@/adapters/llm";
 import type { Prepared } from "./photo";
 
-const FRAME = "Fill the entire 9:16 frame edge to edge: no grey areas, no borders, no blurred bands. No text, letters, numbers, logos or watermarks.";
+const FRAME =
+  "Fill the entire 9:16 frame edge to edge: no grey areas, no borders, no blurred bands. No text, letters, numbers, logos or watermarks. The product appears exactly once: never draw another copy of it or any other product.";
 const TASK: Record<Prepared["kind"], string> = {
   packshot:
     "Professional vertical product ad photo. The product in the middle must stay exactly as it is: same position, size, shape, pattern and colors, nothing added on top of it. Replace the flat grey background with this scene:",
   lifestyle:
-    "Extend the photo in the middle outward in every direction until it fills the whole vertical frame, as if the camera had pulled back. Do not change anything inside the existing photo. Continue the same setting naturally, matching light and perspective. The surroundings should feel like:",
+    "Extend the photo in the middle outward in every direction until it fills the whole vertical frame, as if the camera had pulled back. It is not a framed picture: no frame, border or card around it, its edges must disappear into the extension. Do not change anything inside the existing photo. Continue the same setting naturally, matching light and perspective. The surroundings should feel like:",
   none: "Professional vertical brand ad background photo with no product in it. Scene:",
 };
 
