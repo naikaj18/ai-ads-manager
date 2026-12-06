@@ -6,14 +6,14 @@ import type { Db } from "@/adapters/db/server";
 
 export const Concept = z.object({
   productId: z.string().uuid().nullable().describe("A product id from the product list, or null for a brand ad without a product."),
-  angle: z.string().min(3).max(140).describe("The idea in one line: who it speaks to and why it works."),
-  headline: z.string().min(3).max(48).describe("Short, punchy, in the brand voice. No invented claims, prices or discounts."),
-  cta: z.string().min(2).max(22).describe("Button text, 1-3 words."),
+  angle: z.string().min(3).max(140).describe("The idea in one line, at most 140 characters: who it speaks to and why it works."),
+  headline: z.string().min(3).max(48).describe("At most 48 characters. Short, punchy, in the brand voice. No invented claims, prices or discounts."),
+  cta: z.string().min(2).max(22).describe("Button text, 1-3 words, at most 22 characters."),
   scene: z
     .string()
     .min(10)
     .max(400)
-    .describe("Background setting only (surface, light, props, mood) that suits the product and brand. No text, no other products."),
+    .describe("At most 400 characters. Background setting only (surface, light, props, mood) that suits the product and brand. No text, no other products."),
 });
 export type Concept = z.infer<typeof Concept>;
 
@@ -38,10 +38,10 @@ export async function saveConcepts(supabase: Db, campaign: { id: string; brand_i
 }
 
 const Revision = z.object({
-  headline: z.string().min(3).max(48),
-  cta: z.string().min(2).max(22),
-  scene: z.string().min(10).max(400),
-  changeSummary: z.string().max(140).describe("What changed, in a few words, for the version history."),
+  headline: z.string().min(3).max(48).describe("At most 48 characters."),
+  cta: z.string().min(2).max(22).describe("1-3 words, at most 22 characters."),
+  scene: z.string().min(10),
+  changeSummary: z.string().describe("What changed, at most 12 words, for the version history."),
 });
 
 /** Feedback changes the next generation: rewrites copy and scene to address it, keeping what the marketer locked. */

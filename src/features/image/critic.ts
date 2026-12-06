@@ -7,8 +7,8 @@ import { MODELS } from "@/adapters/llm";
 export const Critique = z.object({
   productIntact: z.boolean().describe("The product looks like the reference: same shape, colors and pattern."),
   textReadable: z.boolean().describe("Headline, price and button are fully readable and not covered."),
-  sceneIssues: z.array(z.string().max(120)).max(3).describe("Visible problems: extra products, stray text, artifacts, odd seams."),
-  score: z.number().int().min(1).max(5),
+  sceneIssues: z.array(z.string()).describe("Up to 3 visible problems, one short sentence each: extra products, stray text, artifacts, odd seams."),
+  score: z.number().int().min(1).max(5).describe("1 = unusable, 5 = ready to run."),
 });
 
 const small = (png: Buffer) => sharp(png).resize({ width: 540 }).jpeg({ quality: 80 }).toBuffer();
