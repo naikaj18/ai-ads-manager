@@ -140,6 +140,7 @@ export type Database = {
       campaigns: {
         Row: {
           brand_id: string
+          brief: string | null
           created_at: string
           id: string
           mode: string
@@ -150,6 +151,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           brand_id: string
+          brief?: string | null
           created_at?: string
           id?: string
           mode?: string
@@ -159,6 +161,7 @@ export type Database = {
         }
         Update: {
           brand_id?: string
+          brief?: string | null
           created_at?: string
           id?: string
           mode?: string

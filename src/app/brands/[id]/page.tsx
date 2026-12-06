@@ -41,7 +41,7 @@ async function Brand({ params }: { params: Promise<{ id: string }> }) {
           )}
           <div>
             <h1 className="font-display text-5xl tracking-tight">{kit.name?.value ?? brand.domain}</h1>
-            <a href={brand.url} target="_blank" rel="noreferrer" className="text-sm text-muted hover:text-ink">
+            <a href={brand.url} target="_blank" rel="noreferrer" className="text-sm text-subtle hover:text-ink">
               {brand.domain} ↗
             </a>
           </div>
@@ -52,7 +52,7 @@ async function Brand({ params }: { params: Promise<{ id: string }> }) {
       {brand.status === "researching" && !stuck && (
         <div className="rounded-2xl border border-line bg-card p-8">
           <p className="font-display text-3xl">Reading the store…</p>
-          <p className="mt-2 max-w-prose text-muted">
+          <p className="mt-2 max-w-prose text-subtle">
             Finding products, logo, colors and how the brand talks. This takes about 30 seconds, and it keeps going if you
             leave this page.
           </p>
@@ -85,7 +85,7 @@ export default function BrandPage({ params }: PageProps<"/brands/[id]">) {
   return (
     <>
       <AppHeader />
-      <Suspense fallback={<p className="mx-auto max-w-6xl px-6 py-10 text-muted">Loading…</p>}>
+      <Suspense fallback={<p className="mx-auto max-w-6xl px-6 py-10 text-subtle">Loading…</p>}>
         <Brand params={params} />
       </Suspense>
     </>

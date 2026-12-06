@@ -1,16 +1,69 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 
+/* App palette. shadcn / AI Elements variables below point at these, so both share one look. */
 @theme {
   --color-paper: #f6f4ef;
   --color-card: #fffdf9;
   --color-ink: #16140f;
-  --color-muted: #6f6a60;
+  --color-subtle: #6f6a60;
   --color-line: #e3dfd6;
   --color-signal: #e8542f;
   --font-sans: var(--font-geist-sans);
   --font-display: var(--font-instrument-serif);
 }
 
-body {
-  @apply bg-paper text-ink font-sans antialiased;
+:root {
+  --radius: 0.75rem;
+  --background: #f6f4ef;
+  --foreground: #16140f;
+  --card-foreground: #16140f;
+  --popover: #fffdf9;
+  --popover-foreground: #16140f;
+  --primary: #16140f;
+  --primary-foreground: #f6f4ef;
+  --secondary: #ece8df;
+  --secondary-foreground: #16140f;
+  --muted: #ece8df;
+  --muted-foreground: #6f6a60;
+  --accent: #ece8df;
+  --accent-foreground: #16140f;
+  --destructive: #b42318;
+  --border: #e3dfd6;
+  --input: #e3dfd6;
+  --ring: #e8542f;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-paper text-ink font-sans antialiased;
+  }
 }

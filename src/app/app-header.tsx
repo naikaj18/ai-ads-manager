@@ -6,7 +6,7 @@ import { signOut } from "./login/actions";
 async function Account() {
   const { data } = await (await db()).auth.getClaims();
   return (
-    <form action={signOut} className="flex items-center gap-3 text-sm text-muted">
+    <form action={signOut} className="flex items-center gap-3 text-sm text-subtle">
       <span className="hidden sm:inline">{data?.claims.email}</span>
       <button className="rounded-full border border-line px-3 py-1 hover:border-ink hover:text-ink">Sign out</button>
     </form>

@@ -8,7 +8,7 @@ const money = (n: number, currency: string | null) =>
 export function ProductGrid({ products, total }: { products: Product[]; total: number }) {
   return (
     <section className="space-y-4">
-      <h2 className="text-xs font-medium uppercase tracking-[0.2em] text-muted">
+      <h2 className="text-xs font-medium uppercase tracking-[0.2em] text-subtle">
         Products · {total}
         {total > products.length && ` (showing ${products.length})`}
       </h2>
@@ -21,15 +21,15 @@ export function ProductGrid({ products, total }: { products: Product[]; total: n
                 {image ? (
                   <img src={image.src} alt={p.title} loading="lazy" className="size-full object-cover transition duration-500 group-hover:scale-105" />
                 ) : (
-                  <div className="grid size-full place-items-center text-xs text-muted">No photo</div>
+                  <div className="grid size-full place-items-center text-xs text-subtle">No photo</div>
                 )}
                 {!p.available && <span className="absolute left-2 top-2 rounded-full bg-ink px-2 py-0.5 text-[10px] text-paper">Sold out</span>}
               </div>
               <p className="line-clamp-1 text-sm font-medium">{p.title}</p>
               {p.price !== null && (
-                <p className="text-sm text-muted">
+                <p className="text-sm text-subtle">
                   {money(p.price, p.currency)}
-                  {p.compare_at_price && <s className="ml-1.5 text-muted/60">{money(p.compare_at_price, p.currency)}</s>}
+                  {p.compare_at_price && <s className="ml-1.5 text-subtle/60">{money(p.compare_at_price, p.currency)}</s>}
                 </p>
               )}
             </li>

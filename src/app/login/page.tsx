@@ -8,7 +8,7 @@ export default function LoginPage() {
     <main className="grid min-h-dvh place-items-center bg-paper p-6">
       <form action={action} className="w-full max-w-sm space-y-4 rounded-2xl bg-card p-8 shadow-sm">
         <h1 className="font-display text-4xl">AI Ads Manager</h1>
-        <p className="text-sm text-muted">Paste a store URL, get on-brand ads built from its real products.</p>
+        <p className="text-sm text-subtle">Paste a store URL, get on-brand ads built from its real products.</p>
         <input name="email" type="email" required placeholder="Email" autoComplete="email"
           className="w-full rounded-lg border border-stone-300 px-3 py-2" />
         <input name="password" type="password" required minLength={8} placeholder="Password"

@@ -11,14 +11,14 @@ async function Brands() {
   if (!data?.length) return null;
   return (
     <section className="space-y-3">
-      <h2 className="text-xs font-medium uppercase tracking-[0.2em] text-muted">Your brands</h2>
+      <h2 className="text-xs font-medium uppercase tracking-[0.2em] text-subtle">Your brands</h2>
       <ul className="divide-y divide-line rounded-2xl border border-line bg-card">
         {data.map((b) => (
           <li key={b.id}>
             <Link href={`/brands/${b.id}`} className="flex items-center justify-between px-5 py-4 hover:bg-paper">
               <span>
                 <span className="font-medium">{(b.kit as Partial<Kit>).name?.value ?? b.domain}</span>
-                <span className="ml-2 text-sm text-muted">{b.domain}</span>
+                <span className="ml-2 text-sm text-subtle">{b.domain}</span>
               </span>
               <StatusPill status={b.status} />
             </Link>
@@ -38,7 +38,7 @@ export default function Home() {
           <h1 className="font-display text-6xl leading-[0.95] tracking-tight sm:text-7xl">
             Paste a store.
             <br />
-            <span className="text-muted">Get ads made from its real products.</span>
+            <span className="text-subtle">Get ads made from its real products.</span>
           </h1>
           <ResearchForm />
         </section>

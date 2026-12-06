@@ -12,7 +12,7 @@ export function ResearchForm() {
           required
           placeholder="loopycases.com"
           aria-label="Store URL"
-          className="min-w-0 flex-1 bg-transparent px-4 text-lg outline-none placeholder:text-muted/60"
+          className="min-w-0 flex-1 bg-transparent px-4 text-lg outline-none placeholder:text-subtle/60"
         />
         <button disabled={pending} className="rounded-full bg-ink px-6 py-3 text-paper transition hover:bg-signal disabled:opacity-60">
           {pending ? "Starting…" : "Research"}
