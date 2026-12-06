@@ -46,7 +46,7 @@ function Overlay({ layout: l, logo }: { layout: Layout; logo: Logo | null }) {
   return (
     <div style={{ width: CANVAS.w, height: CANVAS.h, display: "flex", position: "relative" }}>
       <div style={{ ...at(SLOTS.logo), alignItems: "center" }}>
-        <div style={{ ...chip, height: SLOTS.logo.h, padding: "0 24px" }}>
+        <div style={{ ...chip, height: SLOTS.logo.h, padding: "0 24px", background: rgba(l.colors.logoPanel, 0.92) }}>
           {logo ? (
             // eslint-disable-next-line jsx-a11y/alt-text -- rendered to PNG by Satori, not HTML
             <img src={logo.src} width={logo.width} height={LOGO_H} style={{ objectFit: "contain" }} />

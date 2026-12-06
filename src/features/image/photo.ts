@@ -13,6 +13,8 @@ export interface Prepared {
   kind: "packshot" | "lifestyle" | "none";
   canvas: Buffer;
   keep: Buffer;
+  /** The source photo, for the critic. */
+  photo: Buffer | null;
 }
 
 const layer = (background: { r: number; g: number; b: number; alpha: number }) =>
@@ -100,6 +102,7 @@ export async function prepare(images: ProductImage[]): Promise<Prepared> {
   const kind = packshot ? "packshot" : lifestyle ? "lifestyle" : "none";
   return {
     kind,
+    photo: packshot ?? lifestyle ?? null,
     canvas: await grey.clone().composite(part ? [part] : []).png().toBuffer(),
     keep: await clear.clone().composite(part ? [part] : []).png().toBuffer(),
   };
@@ -113,11 +116,16 @@ export const pasteBack = async (scene: Buffer, keep: Buffer) =>
 export const studio = async (keep: Buffer, background: string) =>
   sharp({ create: { width: CANVAS.w, height: CANVAS.h, channels: 4, background } }).composite([{ input: keep }]).png().toBuffer();
 
-/** Share of the frame still showing the flat input grey: the model skipped part of the scene (bake-off: blurry bands). */
-export async function leftoverGrey(scene: Buffer) {
-  const { data } = await sharp(scene).resize(108, 192, { fit: "fill" }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+/** Share of the model-painted area still showing the flat input grey: the model skipped part of the scene (bake-off: blurry bands). */
+export async function leftoverGrey(scene: Buffer, keep: Buffer) {
+  const small = (b: Buffer) => sharp(b).resize(108, 192, { fit: "fill" }).ensureAlpha().raw().toBuffer();
+  const [px, kept] = await Promise.all([small(scene), small(keep)]);
+  let painted = 0;
   let grey = 0;
-  for (let i = 0; i < data.length; i += 3)
-    if (Math.abs(data[i] - BG.r) < 7 && Math.abs(data[i + 1] - BG.g) < 7 && Math.abs(data[i + 2] - BG.b) < 7) grey++;
-  return grey / (data.length / 3);
+  for (let i = 0; i < px.length; i += 4) {
+    if (kept[i + 3] > 127) continue;
+    painted++;
+    if (Math.abs(px[i] - BG.r) < 7 && Math.abs(px[i + 1] - BG.g) < 7 && Math.abs(px[i + 2] - BG.b) < 7) grey++;
+  }
+  return painted ? grey / painted : 0;
 }

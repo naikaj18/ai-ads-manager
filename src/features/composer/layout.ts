@@ -9,7 +9,9 @@ export interface Layout {
   badge: { price: string; was: string | null } | null;
   brandName: string;
   logoPath: string | null;
-  colors: { panel: string; text: string; cta: string; ctaText: string; background: string };
+  colors: { panel: string; logoPanel: string; text: string; cta: string; ctaText: string; background: string };
+  /** Background prompt for the image model, kept with the version so feedback revises it. */
+  scene: string;
   fonts: { heading: string; body: string };
   /** Copy the marketer typed themselves: regeneration keeps it. */
   locked: { headline: boolean; cta: boolean };
@@ -30,11 +32,17 @@ export function priceBadge({ price, compareAtPrice, currency }: Price): Layout["
   return { price: money(price, currency), was: money(compareAtPrice, currency) };
 }
 
+export interface Logo {
+  path: string;
+  /** A white/very light logo needs a dark chip behind it. */
+  light: boolean;
+}
+
 export function planLayout(
   kit: Partial<Kit>,
-  copy: { headline: string; cta: string },
+  copy: { headline: string; cta: string; scene: string },
   product: Price | null,
-  logoPath: string | null,
+  logo: Logo | null,
 ): Layout {
   const c = kit.colors?.value;
   const background = c?.background ?? "#ffffff";
@@ -44,8 +52,16 @@ export function planLayout(
     cta: copy.cta,
     badge: product ? priceBadge(product) : null,
     brandName: kit.name?.value ?? "",
-    logoPath,
-    colors: { panel: background, text: textOn(background, c?.text ?? null), cta, ctaText: readableOn(cta), background },
+    logoPath: logo?.path ?? null,
+    colors: {
+      panel: background,
+      logoPanel: logo?.light && readableOn(background) !== "#ffffff" ? "#111111" : background,
+      text: textOn(background, c?.text ?? null),
+      cta,
+      ctaText: readableOn(cta),
+      background,
+    },
+    scene: copy.scene,
     fonts: { heading: kit.fonts?.value?.heading ?? "Inter", body: kit.fonts?.value?.body ?? "Inter" },
     locked: { headline: false, cta: false },
   };

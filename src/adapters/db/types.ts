@@ -265,6 +265,7 @@ export type Database = {
           created_at: string
           id: string
           message: NonNullable<Json>
+          position: number
           workspace_id: string
         }
         ComputedFields: never
@@ -273,6 +274,7 @@ export type Database = {
           created_at?: string
           id: string
           message: NonNullable<Json>
+          position?: number
           workspace_id?: string
         }
         Update: {
@@ -280,6 +282,7 @@ export type Database = {
           created_at?: string
           id?: string
           message?: NonNullable<Json>
+          position?: number
           workspace_id?: string
         }
         Relationships: [

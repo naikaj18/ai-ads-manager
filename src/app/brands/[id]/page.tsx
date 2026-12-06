@@ -3,8 +3,10 @@ import { Suspense } from "react";
 import { db } from "@/adapters/db/server";
 import type { Kit } from "@/core/kit";
 import { retryResearch } from "@/features/research/actions";
+import { createCampaign } from "@/features/studio/actions";
+import Link from "next/link";
 import { KitPanel } from "@/features/research/kit-panel";
-import { LiveBrand } from "@/features/research/live-brand";
+import { LiveRefresh } from "@/components/live-refresh";
 import { ProductGrid } from "@/features/research/product-grid";
 import { StatusPill } from "@/features/research/status-pill";
 import { AppHeader } from "../../app-header";
@@ -15,7 +17,7 @@ const SHOWN = 30;
 async function Brand({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const supabase = await db();
-  const [{ data: brand }, { data: products, count }] = await Promise.all([
+  const [{ data: brand }, { data: products, count }, { data: campaigns }] = await Promise.all([
     supabase.from("brands").select("*").eq("id", id).maybeSingle(),
     supabase
       .from("products")
@@ -23,6 +25,7 @@ async function Brand({ params }: { params: Promise<{ id: string }> }) {
       .eq("brand_id", id)
       .order("created_at")
       .limit(SHOWN),
+    supabase.from("campaigns").select("id, name, phase").eq("brand_id", id).order("created_at", { ascending: false }),
   ]);
   if (!brand) notFound();
   const kit = brand.kit as Partial<Kit>;
@@ -33,7 +36,7 @@ async function Brand({ params }: { params: Promise<{ id: string }> }) {
 
   return (
     <main className="mx-auto max-w-6xl space-y-10 px-6 pb-24">
-      {brand.status === "researching" && !stuck && <LiveBrand id={brand.id} />}
+      {brand.status === "researching" && !stuck && <LiveRefresh table="brands" filter={`id=eq.${brand.id}`} />}
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-line pt-6 pb-8">
         <div className="flex items-center gap-5">
           {kit.logo?.value && (
@@ -73,6 +76,27 @@ async function Brand({ params }: { params: Promise<{ id: string }> }) {
 
       {brand.status === "ready" && (
         <>
+          <section className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-ink p-6 text-paper">
+            <div>
+              <h2 className="font-display text-3xl">Ready to make ads</h2>
+              <p className="text-sm text-paper/70">You&apos;ll check this brand kit first, then pick concepts. Nothing is generated before that.</p>
+            </div>
+            <form action={createCampaign}>
+              <input type="hidden" name="brandId" value={brand.id} />
+              <button className="rounded-full bg-signal px-6 py-3 font-medium text-white transition hover:bg-signal/90">Make ads</button>
+            </form>
+            {!!campaigns?.length && (
+              <ul className="flex w-full flex-wrap gap-2 border-t border-paper/15 pt-4 text-sm">
+                {campaigns.map((c) => (
+                  <li key={c.id}>
+                    <Link href={`/campaigns/${c.id}`} className="rounded-full border border-paper/25 px-3 py-1 hover:border-paper">
+                      {c.name} · {c.phase}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
           <KitPanel kit={kit} missing={report.missing ?? []} />
           <ProductGrid products={products ?? []} total={count ?? 0} />
         </>

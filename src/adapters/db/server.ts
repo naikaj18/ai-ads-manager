@@ -21,3 +21,5 @@ export async function db() {
     },
   });
 }
+
+export type Db = Awaited<ReturnType<typeof db>>;

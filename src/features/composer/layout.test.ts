@@ -11,8 +11,8 @@ describe("layout", () => {
 
   it("uses brand colors with readable text", () => {
     const kit = { colors: field({ primary: "#8FE8B3", secondary: null, accent: null, background: "#FFFFFF", text: "#000000" }, "scraped") };
-    const layout = planLayout(kit, { headline: "Stop the drop", cta: "Shop now" }, null, null);
-    expect(layout.colors).toMatchObject({ cta: "#8FE8B3", ctaText: "#111111", text: "#000000" });
+    const layout = planLayout(kit, { headline: "Stop the drop", cta: "Shop now", scene: "cafe" }, null, { path: "w/logo.png", light: true });
+    expect(layout.colors).toMatchObject({ cta: "#8FE8B3", ctaText: "#111111", text: "#000000", logoPanel: "#111111" });
     expect(layout.badge).toBeNull();
   });
 
