@@ -81,7 +81,7 @@ export function AdCard({ adId, product, versions }: { adId: string; product: str
         )}
       </div>
       {v.summary && <p className="-mt-2 text-xs text-subtle">{v.summary}</p>}
-      {v.issues.length > 0 && <p className="-mt-2 text-xs text-amber-800">Reviewer note: {v.issues.join("; ")}</p>}
+      {v.issues.length > 0 && <p className="-mt-2 text-xs text-amber-800">Reviewer note: {v.issues.join(" ")}</p>}
 
       {v.status === "ready" && mode === "idle" && (
         <div className="flex flex-wrap gap-2">
