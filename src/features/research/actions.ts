@@ -1,4 +1,5 @@
 "use server";
+import { lookup } from "node:dns/promises";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { db } from "@/adapters/db/server";
@@ -9,6 +10,8 @@ import { research } from ".";
 export async function startResearch(_: string | null, form: FormData) {
   const target = parseStoreUrl(String(form.get("url") ?? ""));
   if ("error" in target) return target.error;
+  const found = await lookup(new URL(target.origin).hostname).catch(() => null);
+  if (!found) return `Can't find ${target.domain}. Check the spelling.`;
   const supabase = await db();
   const { data: existing } = await supabase.from("brands").select("id, status").eq("domain", target.domain).maybeSingle();
   if (existing && existing.status !== "failed" && !form.get("force")) redirect(`/brands/${existing.id}`);

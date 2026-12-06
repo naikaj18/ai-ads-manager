@@ -33,7 +33,7 @@ async function Brand({ params }: { params: Promise<{ id: string }> }) {
 
   return (
     <main className="mx-auto max-w-6xl space-y-10 px-6 pb-24">
-      <LiveBrand id={brand.id} />
+      {brand.status === "researching" && !stuck && <LiveBrand id={brand.id} />}
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-line pt-6 pb-8">
         <div className="flex items-center gap-5">
           {kit.logo?.value && (
