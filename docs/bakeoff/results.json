@@ -1,0 +1,212 @@
+[
+  {
+    "handle": "lace-floral",
+    "mode": "packshot",
+    "model": "bfl/flux-kontext-pro",
+    "ms": 6709,
+    "drift": 59.1
+  },
+  {
+    "handle": "lace-floral",
+    "mode": "packshot",
+    "model": "google/gemini-3.1-flash-image",
+    "ms": 9932,
+    "drift": 10.4
+  },
+  {
+    "handle": "lace-floral",
+    "mode": "packshot",
+    "model": "openai/gpt-image-2",
+    "ms": 11157,
+    "drift": 63.8
+  },
+  {
+    "handle": "lace-floral",
+    "mode": "packshot",
+    "model": "google/gemini-3-pro-image",
+    "ms": 17105,
+    "drift": 11.4
+  },
+  {
+    "handle": "lace-floral",
+    "mode": "packshot",
+    "model": "bytedance/seedream-5.5",
+    "ms": 22285,
+    "drift": 65.8
+  },
+  {
+    "handle": "lace-floral",
+    "mode": "lifestyle",
+    "model": "bfl/flux-kontext-pro",
+    "ms": 8749,
+    "drift": 43.2
+  },
+  {
+    "handle": "lace-floral",
+    "mode": "lifestyle",
+    "model": "google/gemini-3.1-flash-image",
+    "ms": 12885,
+    "drift": 7.1
+  },
+  {
+    "handle": "lace-floral",
+    "mode": "lifestyle",
+    "model": "openai/gpt-image-2",
+    "ms": 15339,
+    "drift": 66.1
+  },
+  {
+    "handle": "lace-floral",
+    "mode": "lifestyle",
+    "model": "google/gemini-3-pro-image",
+    "ms": 18052,
+    "drift": 7
+  },
+  {
+    "handle": "lace-floral",
+    "mode": "lifestyle",
+    "model": "bytedance/seedream-5.5",
+    "ms": 22502,
+    "drift": 64.8
+  },
+  {
+    "handle": "night-sky",
+    "mode": "packshot",
+    "model": "bfl/flux-kontext-pro",
+    "ms": 6185,
+    "drift": 46
+  },
+  {
+    "handle": "night-sky",
+    "mode": "packshot",
+    "model": "openai/gpt-image-2",
+    "ms": 9785,
+    "drift": 24
+  },
+  {
+    "handle": "night-sky",
+    "mode": "packshot",
+    "model": "google/gemini-3.1-flash-image",
+    "ms": 10085,
+    "drift": 9.1
+  },
+  {
+    "handle": "night-sky",
+    "mode": "packshot",
+    "model": "google/gemini-3-pro-image",
+    "ms": 17402,
+    "drift": 12.7
+  },
+  {
+    "handle": "night-sky",
+    "mode": "packshot",
+    "model": "bytedance/seedream-5.5",
+    "ms": 24862,
+    "drift": 25.5
+  },
+  {
+    "handle": "night-sky",
+    "mode": "lifestyle",
+    "model": "bfl/flux-kontext-pro",
+    "ms": 8751,
+    "drift": 12
+  },
+  {
+    "handle": "night-sky",
+    "mode": "lifestyle",
+    "model": "google/gemini-3.1-flash-image",
+    "ms": 12271,
+    "drift": 5
+  },
+  {
+    "handle": "night-sky",
+    "mode": "lifestyle",
+    "model": "openai/gpt-image-2",
+    "ms": 12789,
+    "drift": 32.3
+  },
+  {
+    "handle": "night-sky",
+    "mode": "lifestyle",
+    "model": "google/gemini-3-pro-image",
+    "ms": 19067,
+    "drift": 4.8
+  },
+  {
+    "handle": "night-sky",
+    "mode": "lifestyle",
+    "model": "bytedance/seedream-5.5",
+    "ms": 22177,
+    "drift": 27.3
+  },
+  {
+    "handle": "java-dots",
+    "mode": "packshot",
+    "model": "bfl/flux-kontext-pro",
+    "ms": 6756,
+    "drift": 43.9
+  },
+  {
+    "handle": "java-dots",
+    "mode": "packshot",
+    "model": "openai/gpt-image-2",
+    "ms": 10895,
+    "drift": 56.1
+  },
+  {
+    "handle": "java-dots",
+    "mode": "packshot",
+    "model": "google/gemini-3.1-flash-image",
+    "ms": 12298,
+    "drift": 5.7
+  },
+  {
+    "handle": "java-dots",
+    "mode": "packshot",
+    "model": "google/gemini-3-pro-image",
+    "ms": 16959,
+    "drift": 5.3
+  },
+  {
+    "handle": "java-dots",
+    "mode": "packshot",
+    "model": "bytedance/seedream-5.5",
+    "ms": 19560,
+    "drift": 70.7
+  },
+  {
+    "handle": "java-dots",
+    "mode": "lifestyle",
+    "model": "bfl/flux-kontext-pro",
+    "ms": 7274,
+    "drift": 34.9
+  },
+  {
+    "handle": "java-dots",
+    "mode": "lifestyle",
+    "model": "google/gemini-3.1-flash-image",
+    "ms": 10876,
+    "drift": 4.3
+  },
+  {
+    "handle": "java-dots",
+    "mode": "lifestyle",
+    "model": "openai/gpt-image-2",
+    "ms": 15766,
+    "drift": 41.6
+  },
+  {
+    "handle": "java-dots",
+    "mode": "lifestyle",
+    "model": "google/gemini-3-pro-image",
+    "ms": 17092,
+    "drift": 4.2
+  },
+  {
+    "handle": "java-dots",
+    "mode": "lifestyle",
+    "model": "bytedance/seedream-5.5",
+    "ms": 20137,
+    "drift": 30.3
+  }
+]
