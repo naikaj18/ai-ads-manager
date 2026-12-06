@@ -2,7 +2,7 @@ import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-const { cutout, isPackshot } = await import("./photo");
+const { cutout, isPackshot, leftoverGrey } = await import("./photo");
 
 describe("cutout", () => {
   it("makes the white background transparent and keeps the product opaque", async () => {
@@ -41,5 +41,28 @@ describe("isPackshot", () => {
     expect(await isPackshot(await make("#ffffff"))).toBe(true);
     expect(await isPackshot(await make({ r: 0, g: 0, b: 0, alpha: 0 }))).toBe(true);
     expect(await isPackshot(await make("#1e1e1e"))).toBe(false);
+  });
+});
+
+describe("leftoverGrey", () => {
+  const W = 108;
+  const H = 192;
+  const image = (pixel: (x: number, y: number) => number) => {
+    const data = Buffer.alloc(W * H * 3);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) data.fill(pixel(x, y), (y * W + x) * 3, (y * W + x) * 3 + 3);
+    return sharp(data, { raw: { width: W, height: H, channels: 3 } }).png().toBuffer();
+  };
+  const noKeep = () => sharp({ create: { width: W, height: H, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png().toBuffer();
+  // Pale but textured, like a white wall with grain: never counted as unpainted.
+  const pale = (x: number, y: number) => 236 + ((x * 7 + y * 13) % 9) - 4;
+
+  it("ignores a pale, textured scene", async () => {
+    expect(await leftoverGrey(await image(pale), await noKeep())).toBe(0);
+  });
+
+  it("measures a flat grey band left by the model", async () => {
+    const banded = await image((x, y) => (y > H * 0.7 ? 236 : pale(x, y)));
+    expect(await leftoverGrey(banded, await noKeep())).toBeCloseTo(0.3, 1);
+    expect(await leftoverGrey(await image(() => 236), await noKeep())).toBe(1);
   });
 });

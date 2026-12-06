@@ -16,7 +16,7 @@ import { critique } from "@/features/image/critic";
 import { leftoverGrey, pasteBack, prepare, studio, type Prepared } from "@/features/image/photo";
 import { paint, scenePrompt } from "@/features/image/scene";
 
-const MAX_GREY = 0.08;
+const MAX_GREY = 0.05;
 const asJson = (layout: Layout) => layout as unknown as NonNullable<Json>;
 
 /** Brand logo as a PNG in storage. Null when missing or unreadable: the ad then shows the brand name instead. */
@@ -198,7 +198,7 @@ export async function regenerate(supabase: Db, adId: string, text: string, voice
   const r = await revise(parent.layout, await feedbackFor(supabase, adId), voice);
   const layout: Layout = { ...parent.layout, headline: r.headline, cta: r.cta, scene: r.scene };
   await track(supabase, "regenerated", { adId, feedback: text.slice(0, 200) });
-  if (r.scene === parent.layout.scene && parent.scene_path) {
+  if (!r.repaint && parent.scene_path && parent.style !== "studio") {
     return { variantId: await rerender(supabase, parent, layout, r.changeSummary), changeSummary: r.changeSummary };
   }
   const { data: v, error } = await supabase

@@ -54,6 +54,7 @@ const Revision = z.object({
   cta: z.string().min(2).max(22).describe("1-3 words, at most 22 characters."),
   scene: z.string().min(10),
   changeSummary: z.string().describe("What changed, at most 12 words, for the version history."),
+  repaint: z.boolean().describe("False only when the feedback is purely about the words (headline or button). Visual feedback, 'try again' or 'another take' means true."),
 });
 
 /** Feedback changes the next generation: rewrites copy and scene to address it, keeping what the marketer locked. */

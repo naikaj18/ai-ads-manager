@@ -119,16 +119,32 @@ export const pasteBack = async (scene: Buffer, keep: Buffer) =>
 export const studio = async (keep: Buffer, background: string) =>
   sharp({ create: { width: CANVAS.w, height: CANVAS.h, channels: 4, background } }).composite([{ input: keep }]).png().toBuffer();
 
-/** Share of the model-painted area still showing the flat input grey: the model skipped part of the scene (bake-off: blurry bands). */
+/**
+ * Share of rows the model left as flat input grey: the bake-off's failure was bands of unpainted canvas.
+ * A row counts when most of its painted pixels are near BG and flat against their neighbours, so a genuinely pale,
+ * textured scene (white wall, snow) doesn't count. The product's own pixels are ignored.
+ */
 export async function leftoverGrey(scene: Buffer, keep: Buffer) {
-  const small = (b: Buffer) => sharp(b).resize(108, 192, { fit: "fill" }).ensureAlpha().raw().toBuffer();
-  const [px, kept] = await Promise.all([small(scene), small(keep)]);
-  let painted = 0;
-  let grey = 0;
-  for (let i = 0; i < px.length; i += 4) {
-    if (kept[i + 3] > 127) continue;
-    painted++;
-    if (Math.abs(px[i] - BG.r) < 7 && Math.abs(px[i + 1] - BG.g) < 7 && Math.abs(px[i + 2] - BG.b) < 7) grey++;
+  const W = 270;
+  const H = 480;
+  const [px, kept] = await Promise.all([
+    sharp(scene).resize(W, H, { fit: "fill" }).removeAlpha().raw().toBuffer(),
+    sharp(keep).resize(W, H, { fit: "fill" }).ensureAlpha().extractChannel(3).raw().toBuffer(),
+  ]);
+  const bg = [BG.r, BG.g, BG.b];
+  const grey = (i: number) => bg.every((v, c) => Math.abs(px[i * 3 + c] - v) < 6);
+  const flat = (i: number, j: number) => bg.every((_, c) => Math.abs(px[i * 3 + c] - px[j * 3 + c]) <= 2);
+  let bands = 0;
+  for (let y = 1; y < H - 1; y++) {
+    let painted = 0;
+    let unpainted = 0;
+    for (let x = 1; x < W - 1; x++) {
+      const i = y * W + x;
+      if (kept[i] > 127) continue;
+      painted++;
+      if (grey(i) && [i - 1, i + 1, i - W, i + W].every((j) => flat(i, j))) unpainted++;
+    }
+    if (painted && unpainted / painted > 0.8) bands++;
   }
-  return painted ? grey / painted : 0;
+  return bands / (H - 2);
 }
