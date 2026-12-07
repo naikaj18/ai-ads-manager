@@ -3,6 +3,7 @@ import { useEffect, useId, useState, useTransition, type PointerEvent } from "re
 import { readableOn } from "@/core/color";
 import { failure, lost, type Failed } from "@/core/errors";
 import { same } from "@/core/same";
+import { GRADES, gradeAt, PRODUCT_GRADE, saturate, type Grade } from "@/features/composer/grade";
 import { blurOf, FOCUS_SHARP, focusOf, frameOf, MAX_BLUR, productBox, type Box, type Layers, type Part, type Spot } from "@/features/composer/layers";
 import { fontNames, Overlay } from "@/features/composer/overlay";
 import { layoutOf, refineAd } from "./actions";
@@ -16,6 +17,27 @@ const KEYS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight:
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi));
 const fontStack = (family: string) => [...fontNames(family), "Inter"].map((n) => `"${n}"`).join(", ") + ", sans-serif";
+/** The renderer's grade as SVG filters: the scene at full strength, the product at PRODUCT_GRADE. */
+function GradeFilters({ grade }: { grade: Grade }) {
+  return (
+    <svg aria-hidden className="absolute size-0">
+      {([["scene", 1], ["product", PRODUCT_GRADE]] as const).map(([part, k]) => {
+        const g = gradeAt(grade, k);
+        return (
+          <filter key={part} id={`grade-${part}`} colorInterpolationFilters="sRGB">
+            <feColorMatrix type="matrix" values={`${saturate(g.saturation).map((row) => `${row.join(" ")} 0 0`).join(" ")} 0 0 0 1 0`} />
+            <feComponentTransfer>
+              <feFuncR type="table" tableValues={g.r.join(" ")} />
+              <feFuncG type="table" tableValues={g.g.join(" ")} />
+              <feFuncB type="table" tableValues={g.b.join(" ")} />
+            </feComponentTransfer>
+          </filter>
+        );
+      })}
+    </svg>
+  );
+}
+
 const fontLink = (family: string, weight: number) => `https://fonts.googleapis.com/css2?family=${encodeURIComponent(family)}:wght@${weight}&display=swap`;
 
 interface Props {
@@ -59,6 +81,7 @@ export function LayoutEditor({ adId, variantId, onClose }: Props) {
   const blur = blurOf(l);
   const focus = box && focusOf(l, box);
   const plain = l.background.look === "plain" || (photo && l.product?.kind === "cutout");
+  const grade = l.background.look === "scene" ? l.background.grade : undefined;
   const repaints = !!l.background.grounded && !!l.place?.product && !same(l.place.product, l.product?.box);
 
   /** Where a part is now, in frame pixels: the button row is measured by its tag and button, not its full-width row. */
@@ -143,18 +166,27 @@ export function LayoutEditor({ adId, variantId, onClose }: Props) {
           {photo && l.product?.kind === "cutout" ? (
             <div className="absolute inset-0" style={{ background: `linear-gradient(${l.background.color}8c, ${l.background.color}), #ffffff` }} />
           ) : (
-            // The scene, and on top its blurred copy, faded out around the product's focus as in the PNG.
+            // The scene, and on top its blurred copy, faded out around the product's focus as in the PNG; then its grade.
             <>
-              <img src={data.background} alt="" className="absolute inset-0 size-full object-cover" />
-              {blur > 0 && (
-                <img
-                  src={data.background}
-                  alt=""
-                  className="absolute inset-0 size-full object-cover"
-                  style={{
-                    filter: `blur(${blur}px)`,
-                    maskImage: focus ? `radial-gradient(${focus.rx}px ${focus.ry}px at ${focus.cx}px ${focus.cy}px, transparent ${FOCUS_SHARP * 100}%, black 100%)` : undefined,
-                  }}
+              <div className="absolute inset-0" style={{ filter: grade && "url(#grade-scene)" }}>
+                <img src={data.background} alt="" className="absolute inset-0 size-full object-cover" />
+                {blur > 0 && (
+                  <img
+                    src={data.background}
+                    alt=""
+                    className="absolute inset-0 size-full object-cover"
+                    style={{
+                      filter: `blur(${blur}px)`,
+                      maskImage: focus ? `radial-gradient(${focus.rx}px ${focus.ry}px at ${focus.cx}px ${focus.cy}px, transparent ${FOCUS_SHARP * 100}%, black 100%)` : undefined,
+                    }}
+                  />
+                )}
+              </div>
+              {grade && <GradeFilters grade={grade} />}
+              {grade && (
+                <div
+                  className="absolute inset-0"
+                  style={{ background: `radial-gradient(ellipse farthest-corner at center, transparent 55%, rgb(0 0 0 / ${GRADES[grade].vignette}) 100%)` }}
                 />
               )}
             </>
@@ -167,7 +199,7 @@ export function LayoutEditor({ adId, variantId, onClose }: Props) {
               onLoad={(e) => setNatural({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
               {...productGrab}
               className={`${productGrab.className} absolute ${kind === "card" ? "rounded-[36px] shadow-2xl" : ""} ${box ? "" : "invisible"}`}
-              style={box ? { left: box.left, top: box.top, width: box.width, height: box.height } : undefined}
+              style={box ? { left: box.left, top: box.top, width: box.width, height: box.height, filter: grade && "url(#grade-product)" } : undefined}
             />
           )}
           {f.safe && (

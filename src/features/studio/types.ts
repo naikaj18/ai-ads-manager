@@ -1,4 +1,5 @@
 import type { Angle } from "@/features/brief";
+import type { Grade } from "@/features/composer/grade";
 import type { Format, Layers, Look } from "@/features/composer/layers";
 
 export interface VersionView {
@@ -13,6 +14,8 @@ export interface VersionView {
   copy: Layers["copy"];
   price: Layers["price"];
   look: Look;
+  /** An AI scene's color grade; natural on versions made before grades. */
+  grade: Grade;
   format: Format;
   issues: string[];
   /** Why it failed, or what fell back while making it (the logo, the AI scene). */

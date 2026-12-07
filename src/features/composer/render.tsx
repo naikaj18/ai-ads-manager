@@ -5,8 +5,31 @@ import sharp, { type OverlayOptions } from "sharp";
 import { luminance } from "@/core/color";
 import { plainBackground } from "@/features/image/background";
 import { loadFont } from "./fonts";
+import { curve, GRADES, gradeAt, PRODUCT_GRADE, saturate, type Grade } from "./grade";
 import { blurOf, copyBlock, FOCUS_SHARP, focusOf, frameOf, productBox, type Box, type Frame, type Layers } from "./layers";
 import { Overlay } from "./overlay";
+
+/** Film grain: the spread of the noise laid over the photo (soft light, around mid grey). */
+const GRAIN = 12;
+
+/** A grade on raw pixels, as the editor's SVG filter applies it: saturation, then each channel's curve. Alpha is kept. */
+async function graded(img: Buffer, grade: Grade, k = 1) {
+  const g = gradeAt(grade, k);
+  const m = saturate(g.saturation);
+  const luts = [g.r, g.g, g.b].map((points) => Uint8Array.from({ length: 256 }, (_, v) => Math.round(curve(points, v / 255) * 255)));
+  const { data, info } = await sharp(img).raw().toBuffer({ resolveWithObject: true });
+  for (let i = 0; i < data.length; i += info.channels) {
+    const [r, gr, b] = [data[i], data[i + 1], data[i + 2]];
+    for (let c = 0; c < 3; c++) data[i + c] = luts[c][Math.min(255, Math.max(0, Math.round(m[c][0] * r + m[c][1] * gr + m[c][2] * b)))];
+  }
+  return sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } }).png().toBuffer();
+}
+
+/** Darker corners, as the editor's CSS radial gradient draws them. */
+const vignette = (v: number, f: Frame) =>
+  Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${f.w}" height="${f.h}"><defs><radialGradient id="v" r="0.7071"><stop offset="0.55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="${v}"/></radialGradient></defs><rect width="100%" height="100%" fill="url(#v)"/></svg>`,
+  );
 
 /** Below this contrast with the ink, a pixel behind the copy is a problem (WCAG AA for body text). */
 const MIN_CONTRAST = 4.5;
@@ -115,7 +138,7 @@ export async function render(l: Layers, a: { background: Buffer; product: Buffer
   const sigma = blurOf(l);
   const focus = box && focusOf(l, box);
   const blurred = sigma ? sharp(scene).blur(sigma) : null;
-  const bg = !blurred
+  const softened = !blurred
     ? scene
     : focus
       ? await sharp(scene)
@@ -123,6 +146,9 @@ export async function render(l: Layers, a: { background: Buffer; product: Buffer
           .png()
           .toBuffer()
       : await blurred.png().toBuffer();
+  // An AI scene's grade: the whole photo, the product at a lower strength, then grain over both, all under the text.
+  const grade = l.background.look === "scene" ? l.background.grade : undefined;
+  const bg = grade ? await sharp(await graded(softened, grade)).composite([{ input: vignette(GRADES[grade].vignette, f) }]).png().toBuffer() : softened;
   const c = copyBlock(l);
   const behind = await lums(bg, within({ left: c.x, top: c.y - 20, width: c.width, height: c.bottom - c.y + 40 }, f));
   const mean = behind.reduce((sum, v) => sum + v, 0) / behind.length;
@@ -132,11 +158,20 @@ export async function render(l: Layers, a: { background: Buffer; product: Buffer
   const out: OverlayOptions[] = lost > MAX_LOST ? [{ input: scrim(inkLum > 0.5, f, f.layout === "side" ? c.x + c.width : c.bottom) }] : [];
 
   if (kind && productImage && box) {
-    const img = await sharp(productImage).resize(box.width, box.height).png().toBuffer();
+    const sized = await sharp(productImage).resize(box.width, box.height).png().toBuffer();
+    const img = grade ? await graded(sized, grade, PRODUCT_GRADE) : sized;
     // A grounded scene already has the product's real shadow.
     if (!l.background.grounded && !bleed) out.push({ input: shadow(kind, box, f) });
     out.push({ input: kind === "card" ? await rounded(img, box.width, box.height) : img, left: box.left, top: box.top });
   }
+  if (grade)
+    out.push({
+      input: await sharp({ create: { width: f.w, height: f.h, channels: 3, background: "#808080", noise: { type: "gaussian", mean: 128, sigma: GRAIN } } })
+        .greyscale()
+        .png()
+        .toBuffer(),
+      blend: "soft-light",
+    });
 
   const brand = l.place?.logo ?? { x: f.margin - 8, y: f.logo.top, scale: 1 };
   const logoH = Math.round(f.logo.h * brand.scale);
