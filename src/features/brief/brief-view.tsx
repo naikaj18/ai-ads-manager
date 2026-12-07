@@ -29,7 +29,7 @@ export function BriefView({ brandId, storeUrl, campaignId, kit, brief, products,
   return (
     <div className="space-y-12">
       <header className="space-y-3">
-        <h1 className="text-4xl font-semibold tracking-tight">I&apos;ve done my homework.</h1>
+        <h1 className="display text-5xl sm:text-6xl">I&apos;ve done my homework.</h1>
         <p className="text-xl text-subtle">Here&apos;s how I think we should introduce your product.</p>
         <p className="max-w-2xl leading-relaxed">{brief.note}</p>
       </header>
@@ -56,7 +56,7 @@ export function BriefView({ brandId, storeUrl, campaignId, kit, brief, products,
           <h2 className="text-sm font-medium">
             <span className="text-subtle">02 /</span> My creative recommendation
           </h2>
-          <span className="text-xs text-signal">Agent recommendation</span>
+          <span className="badge">Agent recommendation</span>
         </div>
         <p className="text-lg">Let&apos;s explore three different reasons customers might buy.</p>
         <ol className="grid gap-4 sm:grid-cols-3">

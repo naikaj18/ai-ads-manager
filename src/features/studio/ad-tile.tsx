@@ -47,12 +47,12 @@ export function AdTile({ ad, index, href }: { ad: AdView; index: number; href: s
       </p>
       <div className="flex flex-wrap gap-2">
         {v?.approved && v.downloadUrl && (
-          <a href={v.downloadUrl} className="rounded-full bg-ink px-4 py-2 text-sm text-paper hover:bg-signal">
+          <a href={v.downloadUrl} className="rounded-full bg-ink px-4 py-2 text-sm text-paper hover:bg-black">
             ↓ Download
           </a>
         )}
         {latest?.status === "failed" && !v ? (
-          <button disabled={pending} onClick={() => act(() => retryAd(ad.id))} className="rounded-full bg-ink px-4 py-2 text-sm text-paper hover:bg-signal disabled:opacity-60">
+          <button disabled={pending} onClick={() => act(() => retryAd(ad.id))} className="rounded-full bg-ink px-4 py-2 text-sm text-paper hover:bg-black disabled:opacity-60">
             Try again
           </button>
         ) : (

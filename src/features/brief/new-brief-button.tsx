@@ -16,7 +16,7 @@ export function NewBriefButton({ brandId, label, quiet }: { brandId: string; lab
       <button
         disabled={pending}
         onClick={plan}
-        className={`rounded-full px-5 py-2.5 disabled:opacity-60 ${quiet ? "border border-line bg-card hover:border-ink" : "bg-ink text-paper hover:bg-signal"}`}
+        className={`rounded-full px-5 py-2.5 disabled:opacity-60 ${quiet ? "border border-line bg-card hover:border-ink" : "bg-ink text-paper hover:bg-black"}`}
       >
         {pending ? "Planning your campaign… about 30 seconds" : label}
       </button>

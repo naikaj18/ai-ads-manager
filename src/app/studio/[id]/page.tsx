@@ -109,7 +109,7 @@ async function Studio({ params, searchParams }: PageProps<"/studio/[id]">) {
           <header className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <p className="text-xs font-medium uppercase tracking-[0.2em] text-subtle">{product}</p>
-              <h1 className="mt-1 text-3xl font-semibold tracking-tight">Three reasons to buy.</h1>
+              <h1 className="display mt-2 text-5xl">Three reasons to buy.</h1>
               <p className="mt-1 text-sm text-subtle">
                 {working ? `Creating your campaign · ${ads.filter((a) => shown(a)).length} of ${ads.length} complete` : "Ready for review"}
               </p>

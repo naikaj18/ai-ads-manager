@@ -2,9 +2,12 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { db } from "@/adapters/db/server";
 import { signedUrls } from "@/adapters/storage";
+import { Inflatable } from "@/components/ploy";
 import { explain } from "@/core/errors";
 import type { Kit } from "@/core/kit";
 import { AppHeader } from "../app-header";
+
+const BALLOONS = ["pink", "yellow", "blue"] as const;
 
 const FILTERS = { all: "All campaigns", draft: "Draft", approved: "Approved" } as const;
 type Filter = keyof typeof FILTERS;
@@ -44,10 +47,11 @@ async function Campaigns({ searchParams }: { searchParams: PageProps<"/campaigns
   );
   if (!rows.length)
     return (
-      <div className="rounded-2xl border border-dashed border-line p-12 text-center">
-        <p className="text-lg">No campaigns yet.</p>
+      <div className="flex flex-col items-center rounded-2xl bg-card p-12 text-center">
+        <Inflatable color="blue" className="h-28 w-auto" />
+        <p className="display mt-6 text-4xl">No campaigns yet.</p>
         <p className="mt-1 text-subtle">Enter a store URL and your creative director will plan the first one.</p>
-        <Link href="/" className="mt-6 inline-block rounded-full bg-ink px-5 py-2.5 text-paper hover:bg-signal">
+        <Link href="/" className="mt-6 inline-block rounded-full bg-ink px-5 py-2.5 text-paper hover:bg-black">
           Create ads
         </Link>
       </div>
@@ -56,18 +60,24 @@ async function Campaigns({ searchParams }: { searchParams: PageProps<"/campaigns
     <>
       {tabs}
       <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-      {listed.map((c) => (
+      {listed.map((c, n) => (
         <li key={c.id}>
           <Link href={c.status === "brief" ? `/discover/${c.brand_id}` : `/studio/${c.id}`} className="block rounded-2xl border border-line bg-card p-4 transition hover:shadow-md">
-            <div className="grid h-44 grid-cols-3 gap-2">
-              {[0, 1, 2].map((i) =>
-                c.thumbs[i] ? (
-                  <img key={i} src={urls.get(c.thumbs[i]) ?? undefined} alt="" className="size-full rounded-lg object-cover" />
-                ) : (
-                  <div key={i} className="rounded-lg bg-paper" />
-                ),
-              )}
-            </div>
+            {c.thumbs.length ? (
+              <div className="grid h-44 grid-cols-3 gap-2">
+                {[0, 1, 2].map((i) =>
+                  c.thumbs[i] ? (
+                    <img key={i} src={urls.get(c.thumbs[i]) ?? undefined} alt="" className="size-full rounded-lg object-cover" />
+                  ) : (
+                    <div key={i} className="rounded-lg bg-paper" />
+                  ),
+                )}
+              </div>
+            ) : (
+              <div className="grid h-44 place-items-center rounded-lg bg-paper">
+                <Inflatable color={BALLOONS[n % BALLOONS.length]} className="h-24 w-auto" />
+              </div>
+            )}
             <p className="mt-4 font-medium">{(c.brands.kit as Partial<Kit>).name?.value}</p>
             <p className="text-subtle">{c.status === "brief" ? "Draft brief" : c.name}</p>
             <p className="mt-2 text-sm text-subtle">
@@ -87,7 +97,7 @@ export default function CampaignsPage({ searchParams }: PageProps<"/campaigns">)
       <AppHeader />
       <main className="mx-auto max-w-6xl space-y-8 px-6 pt-10 pb-24">
         <header>
-          <h1 className="text-4xl font-semibold tracking-tight">Your campaigns</h1>
+          <h1 className="display text-5xl sm:text-6xl">Your campaigns</h1>
           <p className="mt-1 text-subtle">All your brands, ideas and approved creatives.</p>
         </header>
         <Suspense fallback={<p className="text-subtle">Loading…</p>}>

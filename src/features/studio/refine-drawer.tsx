@@ -207,7 +207,7 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
               <textarea name="feedback" rows={3} disabled={working} placeholder="e.g. make the background more premium with softer lighting" className={field} />
             </label>
             {error && <p className="text-sm text-red-700">{error}</p>}
-            <button disabled={working || !latest} className="flex w-full items-center justify-center gap-2 rounded-full bg-signal py-3 font-medium text-white hover:bg-signal/90 disabled:opacity-60">
+            <button disabled={working || !latest} className="flex w-full items-center justify-center gap-2 rounded-full bg-ink py-3 font-medium text-white hover:bg-black disabled:opacity-60">
               {working ? `Creating version ${(ad.versions.at(-1)?.n ?? 0) + (busy(ad) ? 0 : 1)}…` : "Generate revision"} <ArrowUpRight className="size-4" aria-hidden />
             </button>
             {latest && (

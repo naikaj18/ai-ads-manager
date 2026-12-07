@@ -253,7 +253,7 @@ export function LayoutEditor({ adId, variantId, onClose }: Props) {
         {repaints && <p className="text-subtle">The scene was painted around the product: moving or resizing it paints a new scene (about 30 seconds).</p>}
         {error && <p className="text-red-700">{error}</p>}
         <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={saving} onClick={save} className="rounded-full bg-signal px-5 py-2 font-medium text-white hover:bg-signal/90 disabled:opacity-60">
+          <button type="button" disabled={saving} onClick={save} className="rounded-full bg-ink px-5 py-2 font-medium text-white hover:bg-black disabled:opacity-60">
             {saving ? "Saving…" : "Save as new version"}
           </button>
           <button type="button" disabled={saving} onClick={() => setL({ ...l, place: undefined })} className="rounded-full border border-line px-4 py-2 hover:border-ink disabled:opacity-60">

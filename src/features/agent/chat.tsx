@@ -52,7 +52,7 @@ export function CreativeDirector({ campaignId, initialMessages, intro, steps }: 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4">
       <div className="space-y-4">
-        <h2 className="text-xs font-medium uppercase tracking-[0.2em] text-signal">Creative director</h2>
+        <h2 className="badge">Creative director</h2>
         <ul className="space-y-1.5 text-sm">
           {steps.map((s) => (
             <li key={s.label} className="flex items-center gap-2">

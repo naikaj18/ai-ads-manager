@@ -22,7 +22,7 @@ export function StoreForm({ initialUrl, examples }: Props) {
   };
   return (
     <div className="mt-10 w-full max-w-xl">
-      <form ref={form} action={action} className="flex items-center gap-2 rounded-2xl border border-line bg-card p-2 pl-4 shadow-sm focus-within:border-ink">
+      <form ref={form} action={action} className="flex items-center gap-2 rounded-full border border-line bg-card p-1.5 pl-5 shadow-sm focus-within:border-ink">
         <Globe className="size-5 shrink-0 text-subtle" aria-hidden />
         <input
           ref={input}
@@ -33,7 +33,7 @@ export function StoreForm({ initialUrl, examples }: Props) {
           aria-label="Store URL"
           className="min-w-0 flex-1 bg-transparent py-2 text-lg outline-none placeholder:text-subtle"
         />
-        <button disabled={pending} className="flex items-center gap-1 rounded-xl bg-ink px-5 py-3 font-medium text-paper transition hover:bg-signal disabled:opacity-60">
+        <button disabled={pending} className="flex items-center gap-1 rounded-full bg-ink px-5 py-3 font-medium text-white transition hover:bg-black disabled:opacity-60">
           {pending ? "Starting…" : "Create ads"} <ArrowUpRight className="size-4" aria-hidden />
         </button>
       </form>

@@ -8,8 +8,8 @@ import { saveKit, type KitInput } from "./actions";
 const SOURCE = { scraped: "From your site", inferred: "AI inferred", user: "Edited by you" } as const;
 
 function Tag({ f }: { f?: Field<unknown> }) {
-  if (!f?.value) return <span className="text-xs text-signal">Not found</span>;
-  return <span className={`text-xs ${f.source === "inferred" ? "text-signal" : "text-subtle"}`}>{SOURCE[f.source]}</span>;
+  if (!f?.value) return <span className="rounded-full bg-pink px-2 py-0.5 text-xs">Not found</span>;
+  return <span className={`text-xs ${f.source === "inferred" ? "rounded-full bg-lime px-2 py-0.5" : "text-subtle"}`}>{SOURCE[f.source]}</span>;
 }
 
 const ROWS = [
@@ -86,7 +86,7 @@ export function BrandCard({ brandId, kit }: { brandId: string; kit: Partial<Kit>
           ))}
           {error && <p className="text-sm text-red-700 sm:col-span-2">{error}</p>}
           <div className="flex gap-2 sm:col-span-2">
-            <button disabled={pending} className="rounded-full bg-ink px-5 py-2 text-paper hover:bg-signal disabled:opacity-60">
+            <button disabled={pending} className="rounded-full bg-ink px-5 py-2 text-paper hover:bg-black disabled:opacity-60">
               {pending ? "Saving…" : "Save brand"}
             </button>
             <button type="button" onClick={() => setEditing(false)} className="rounded-full border border-line px-5 py-2 hover:border-ink">
@@ -100,7 +100,7 @@ export function BrandCard({ brandId, kit }: { brandId: string; kit: Partial<Kit>
             {kit.logo?.value ? (
               <img src={kit.logo.value} alt="" className="h-10 max-w-44 object-contain" />
             ) : (
-              <span className="rounded-lg bg-paper px-3 py-2 text-sm text-signal">No logo found: add one</span>
+              <span className="rounded-full bg-pink px-3 py-1.5 text-sm">No logo found: add one</span>
             )}
             <span className="text-xl font-semibold">{kit.name?.value}</span>
             <span className="flex gap-1.5">

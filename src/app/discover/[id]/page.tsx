@@ -38,7 +38,7 @@ async function Discover({ params }: { params: Promise<{ id: string }> }) {
     return (
       <div className="mx-auto max-w-lg space-y-4 rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
         <p className="text-red-900">{stuck ? "Research stopped before finishing: the server ended it, most likely on its time limit." : brand.error}</p>
-        <ReadAgain url={brand.url} label="Try again" className="rounded-full bg-ink px-5 py-2 text-paper hover:bg-signal disabled:opacity-60" />
+        <ReadAgain url={brand.url} label="Try again" className="rounded-full bg-ink px-5 py-2 text-paper hover:bg-black disabled:opacity-60" />
       </div>
     );
   // What the last research run couldn't read or work out, and why.
@@ -64,7 +64,7 @@ async function Discover({ params }: { params: Promise<{ id: string }> }) {
   if (!campaign)
     return (
       <div className="space-y-8">
-        <h1 className="text-4xl font-semibold tracking-tight">Your brand</h1>
+        <h1 className="display text-5xl sm:text-6xl">Your brand</h1>
         {notes}
         <BrandCard brandId={brand.id} kit={kit} />
         <NewBriefButton brandId={brand.id} label="Plan a new campaign" />

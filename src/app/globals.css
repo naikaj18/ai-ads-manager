@@ -2,37 +2,64 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-/* App palette. shadcn / AI Elements variables below point at these, so both share one look. */
+/* Ploy's palette (ploy.ai): ink on light grey, its product pastels, and the Ads yellow. shadcn / AI Elements variables point here too. */
 @theme {
-  --color-paper: #f8f7f4;
+  --color-paper: #f4f4f4;
   --color-card: #ffffff;
-  --color-ink: #191919;
-  --color-subtle: #737373;
-  --color-line: #e7e5e0;
-  --color-signal: #d95d39;
-  --color-ok: #16865c;
+  --color-ink: #212121;
+  --color-subtle: #6b6b6b;
+  --color-line: #e2e2e2;
+  /* Live and selected states: the green of Ploy's inflatable. */
+  --color-signal: #7bbf2a;
+  --color-ok: #3d8b2f;
+  --color-pop: #fffa64;
+  --color-pink: #ffb8fc;
+  --color-lime: #d1f48c;
+  --color-sky: #c3dbff;
   --font-sans: var(--font-geist-sans);
+  /* Ploy sets headlines in FK Screamer (licensed): Anton is the free stand-in. */
+  --font-display: var(--font-anton);
 }
 
 :root {
-  --radius: 0.875rem;
-  --background: #f8f7f4;
-  --foreground: #191919;
-  --card-foreground: #191919;
+  --radius: 1rem;
+  --background: #f4f4f4;
+  --foreground: #212121;
+  --card-foreground: #212121;
   --popover: #ffffff;
-  --popover-foreground: #191919;
-  --primary: #191919;
-  --primary-foreground: #f8f7f4;
-  --secondary: #efede8;
-  --secondary-foreground: #191919;
-  --muted: #efede8;
-  --muted-foreground: #737373;
-  --accent: #efede8;
-  --accent-foreground: #191919;
+  --popover-foreground: #212121;
+  --primary: #212121;
+  --primary-foreground: #ffffff;
+  --secondary: #ebebeb;
+  --secondary-foreground: #212121;
+  --muted: #ebebeb;
+  --muted-foreground: #6b6b6b;
+  --accent: #ebebeb;
+  --accent-foreground: #212121;
   --destructive: #b42318;
-  --border: #e7e5e0;
-  --input: #e7e5e0;
-  --ring: #d95d39;
+  --border: #e2e2e2;
+  --input: #e2e2e2;
+  --ring: #212121;
+}
+
+/* Ploy's headline: condensed, uppercase, tight. */
+@utility display {
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  line-height: 0.9;
+}
+
+/* Ploy's product badge, as in "ploy Ads": ink pill, yellow type. */
+@utility badge {
+  display: inline-block;
+  width: fit-content;
+  border-radius: 9999px;
+  background: var(--color-ink);
+  color: var(--color-pop);
+  padding: 0.3rem 0.65rem;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
 }
 
 @theme inline {

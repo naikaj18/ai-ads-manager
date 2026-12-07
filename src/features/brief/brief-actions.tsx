@@ -53,7 +53,7 @@ export function BriefActions({ campaignId }: { campaignId: string }) {
             placeholder="What should change? e.g. focus on gifting, more premium, lead with the warranty"
             className="w-full rounded-xl border border-line bg-card p-4 outline-none focus:border-ink"
           />
-          <button disabled={busy || direction.trim().length < 3} onClick={rewrite} className="rounded-full bg-ink px-5 py-2 text-paper hover:bg-signal disabled:opacity-50">
+          <button disabled={busy || direction.trim().length < 3} onClick={rewrite} className="rounded-full bg-ink px-5 py-2 text-paper hover:bg-black disabled:opacity-50">
             {rewriting ? "Rewriting the brief… about 30 seconds" : "Rewrite the brief"}
           </button>
         </div>
@@ -71,7 +71,7 @@ export function BriefActions({ campaignId }: { campaignId: string }) {
               setError(error && `Couldn't start the ads: ${error}`);
             })
           }
-          className="flex items-center gap-2 rounded-full bg-signal px-6 py-3 font-medium text-white hover:bg-signal/90 disabled:opacity-60"
+          className="flex items-center gap-2 rounded-full bg-ink px-6 py-3 font-medium text-white hover:bg-black disabled:opacity-60"
         >
           {creating ? "Starting your campaign…" : "Create my three ads"} <ArrowUpRight className="size-4" aria-hidden />
         </button>

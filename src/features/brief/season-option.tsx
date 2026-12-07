@@ -1,6 +1,6 @@
 "use client";
-import { Sparkles } from "lucide-react";
 import { useState, useTransition } from "react";
+import { Inflatable } from "@/components/ploy";
 import { failure, lost } from "@/core/errors";
 import type { Moment } from "@/core/season";
 import type { Brief } from ".";
@@ -30,12 +30,12 @@ export function SeasonOption({ campaignId, upcoming, active, suggestions }: Prop
     });
 
   return (
-    <section className="space-y-3 rounded-2xl border border-signal/30 bg-signal/5 p-5">
+    <section className="space-y-3 rounded-2xl bg-pink p-5">
       <p className="flex items-center gap-2 font-medium">
-        <Sparkles className="size-4 text-signal" aria-hidden />
+        <Inflatable color="pink" className="h-7 w-auto rotate-90" />
         {active ? `This is a ${name} campaign.` : `${name} is ${days === 0 ? "today" : `${days} day${days === 1 ? "" : "s"} away`}.`}
       </p>
-      <p className="text-sm text-subtle">
+      <p className="text-sm text-ink/70">
         {active ? "The angles, punchlines and scenes are written for it." : `Make this a ${name} campaign: seasonal angles and punchlines, scenes dressed for ${name}.`}
       </p>
       <label className="block max-w-md space-y-1 text-sm">
@@ -61,7 +61,7 @@ export function SeasonOption({ campaignId, upcoming, active, suggestions }: Prop
       )}
       {error && <p className="text-sm text-red-700">{error}</p>}
       <div className="flex flex-wrap gap-2">
-        <button disabled={pending} onClick={() => run(true)} className="rounded-full bg-ink px-5 py-2 text-paper hover:bg-signal disabled:opacity-60">
+        <button disabled={pending} onClick={() => run(true)} className="rounded-full bg-ink px-5 py-2 text-paper hover:bg-black disabled:opacity-60">
           {pending ? "Rewriting… about 20 seconds" : active ? "Save the offer" : `Make it a ${name} campaign`}
         </button>
         {active && (

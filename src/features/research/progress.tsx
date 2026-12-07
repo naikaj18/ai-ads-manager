@@ -1,4 +1,5 @@
 import { Check } from "lucide-react";
+import { Inflatable } from "@/components/ploy";
 import type { Kit } from "@/core/kit";
 import { STEPS } from ".";
 
@@ -24,7 +25,8 @@ export function ResearchProgress({ domain, kit, progress, insight, photos }: Pro
   const colors = kit.colors?.value;
   return (
     <section className="mx-auto flex max-w-xl flex-col items-center gap-8 text-center">
-      <h1 className="text-4xl font-semibold tracking-tight">Getting to know your brand.</h1>
+      <Inflatable color="green" className="-mb-4 h-32 w-auto" />
+      <h1 className="display text-5xl sm:text-6xl">Getting to know your brand.</h1>
       <div className="flex flex-col items-center gap-3">
         {kit.logo?.value && done("identity") ? (
           <img src={kit.logo.value} alt="" className="h-14 max-w-56 object-contain" />
@@ -57,7 +59,7 @@ export function ResearchProgress({ domain, kit, progress, insight, photos }: Pro
       </ol>
       {insight && (
         <figure className="w-full rounded-2xl border border-line bg-card p-5 text-left shadow-sm">
-          <figcaption className="text-xs font-medium uppercase tracking-[0.2em] text-signal">Creative director</figcaption>
+          <figcaption className="badge">Creative director</figcaption>
           <p className="mt-2 leading-relaxed">{insight}</p>
         </figure>
       )}
