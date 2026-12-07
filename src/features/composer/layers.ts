@@ -1,18 +1,114 @@
 import { readableOn } from "@/core/color";
 import type { Kit } from "@/core/kit";
 
-/** Full-screen portrait interstitial. The top-right corner stays clear for the app's close button. */
-export const CANVAS = { w: 1080, h: 1920 } as const;
-export const MARGIN = 72;
-export const TEXT_TOP = 200;
-export const PRODUCT_BASE = 1490;
-export const CTA_TOP = 1580;
 /** Space between the last line of copy and the top of the product. */
 export const TEXT_GAP = 40;
 
+/** Where the ad runs. */
+export type Format = "interstitial" | "story" | "feed" | "landscape";
+
+/** One format's canvas and layout. */
+export interface Frame {
+  label: string;
+  hint: string;
+  w: number;
+  h: number;
+  /** The image model paints at this aspect ratio and height; the frame is the vertical middle (landscape is painted 16:9). */
+  paint: { ratio: "9:16" | "4:5" | "16:9"; h: number; shape: string };
+  /** Copy above a centered product (stack), or on the left beside it (side). */
+  layout: "stack" | "side";
+  margin: number;
+  textTop: number;
+  textW: number;
+  /** Headline sizes, largest first, and the most height the headline may take. */
+  sizes: number[];
+  maxHeadline: number;
+  body: number;
+  logo: { top: number; h: number };
+  /** The product stands on base, centered on cx, at most maxW wide; its top stays below the copy, or below top when set. */
+  product: { cx: number; base: number; maxW: number; top: number | null };
+  /** Price tag and button: stacked from top, or side by side (row) in a short frame. */
+  cta: { top: number; h: number; font: number; row: boolean };
+}
+
+const INTERSTITIAL: Frame = {
+  label: "Interstitial 9:16",
+  hint: "Full screen in an app",
+  w: 1080,
+  h: 1920,
+  paint: { ratio: "9:16", h: 1920, shape: "vertical 9:16" },
+  layout: "stack",
+  margin: 72,
+  textTop: 200,
+  textW: 936,
+  sizes: [128, 112, 98, 86, 76],
+  maxHeadline: 280,
+  body: 42,
+  logo: { top: 64, h: 64 },
+  product: { cx: 540, base: 1490, maxW: 760, top: null },
+  cta: { top: 1580, h: 116, font: 46, row: false },
+};
+
+/** The top-right corner of every format stays clear for a close button. */
+export const FRAMES: Record<Format, Frame> = {
+  interstitial: INTERSTITIAL,
+  // Stories: the app's own UI covers the top ~250 px and the bottom ~340 px.
+  story: {
+    ...INTERSTITIAL,
+    label: "Story 9:16",
+    hint: "Instagram, TikTok: UI areas kept clear",
+    textTop: 390,
+    sizes: [112, 98, 86, 76],
+    maxHeadline: 240,
+    logo: { top: 280, h: 60 },
+    product: { ...INTERSTITIAL.product, base: 1300 },
+    cta: { ...INTERSTITIAL.cta, top: 1350 },
+  },
+  feed: {
+    label: "Feed 4:5",
+    hint: "Instagram and Facebook feed",
+    w: 1080,
+    h: 1350,
+    paint: { ratio: "4:5", h: 1350, shape: "portrait 4:5" },
+    layout: "stack",
+    margin: 64,
+    textTop: 130,
+    textW: 952,
+    sizes: [96, 86, 76, 64],
+    maxHeadline: 200,
+    body: 34,
+    logo: { top: 48, h: 52 },
+    product: { cx: 540, base: 1120, maxW: 640, top: null },
+    cta: { top: 1180, h: 100, font: 40, row: true },
+  },
+  landscape: {
+    label: "Landscape 1.91:1",
+    hint: "Link ads and display",
+    w: 1200,
+    h: 628,
+    paint: { ratio: "16:9", h: 686, shape: "landscape 16:9" },
+    layout: "side",
+    margin: 56,
+    textTop: 120,
+    textW: 540,
+    sizes: [64, 56, 50, 44],
+    maxHeadline: 150,
+    body: 26,
+    logo: { top: 36, h: 44 },
+    product: { cx: 910, base: 586, maxW: 500, top: 46 },
+    cta: { top: 500, h: 76, font: 30, row: true },
+  },
+};
+
+export const frameOf = (l: Pick<Layers, "format">) => FRAMES[l.format ?? "interstitial"];
+
 /** How layer 1 is made: painted by AI around the product, the brand's color, or the store's own photo. */
 export type Look = "scene" | "plain" | "photo";
-export const LOOKS: Record<Look, string> = { scene: "AI scene", plain: "Brand color", photo: "Store photo" };
+export const LOOKS: Record<Look, { label: string; hint: string }> = {
+  scene: { label: "AI scene", hint: "Painted around your product" },
+  plain: { label: "Brand color", hint: "Clean, no AI" },
+  photo: { label: "Store photo", hint: "The store's own photo" },
+};
 
 export interface Box {
   left: number;
@@ -26,6 +122,8 @@ export interface Box {
  * without a new image, and a new background replaces only layer 1.
  */
 export interface Layers {
+  /** The interstitial when missing. */
+  format?: Format;
   /**
    * 1. The look the marketer chose (an AI scene when missing). A scene's prompt is kept so feedback can revise it.
    * Grounded: painted around the product, so the scene carries its shadow and light, and the product must stay in
@@ -73,10 +171,12 @@ export function planLayers(
   product: (Price & { hero: { path: string; kind: "cutout" | "card" } | null }) | null,
   logoPath: string | null,
   look: Look = "scene",
+  format: Format = "interstitial",
 ): Layers {
   const c = kit.colors?.value;
   const cta = c?.primary ?? c?.accent ?? "#191919";
   return {
+    format,
     // A brand ad has no product photo to show.
     background: { prompt: copy.scene, path: null, color: c?.background ?? "#f8f7f4", look: look === "photo" && !product?.hero ? "scene" : look },
     product: product?.hero ? { path: product.hero.path, kind: product.hero.kind, scale: 1 } : null,
@@ -88,39 +188,45 @@ export function planLayers(
   };
 }
 
-const SIZES = [128, 112, 98, 86, 76];
-const TEXT_W = CANVAS.w - 2 * MARGIN;
-
 /** A model's line break that strands one word ("…your gut\nback.") reads as a mistake: join it. Typed headlines keep theirs. */
 export const tidyHeadline = (headline: string) => headline.replace(/\n(?=\S+$)/, " ");
 
-/** A scene painted around the product only works with the product where it was painted and the copy above it. */
-export const fitsScene = (l: Layers, painted: Layers) =>
-  !painted.background.grounded || (l.product?.scale === painted.product?.scale && textBottom(l.copy) + TEXT_GAP <= (l.product?.box?.top ?? Infinity));
+/** A scene painted around the product only works with the product where it was painted and the copy clear of it. */
+export function fitsScene(l: Layers, painted: Layers) {
+  const f = frameOf(l);
+  const clear = f.product.top !== null || textBottom(l.copy, f) + TEXT_GAP <= (l.product?.box?.top ?? Infinity);
+  return !painted.background.grounded || (l.product?.scale === painted.product?.scale && clear);
+}
 
-/** Largest headline size whose wrapped lines fit in 3 lines and 280px (bold sans ≈ 0.55em per character). */
-export function headlineSize(text: string) {
-  const lines = (size: number) => text.split("\n").reduce((n, part) => n + Math.max(1, Math.ceil((part.length * size * 0.55) / TEXT_W)), 0);
-  return SIZES.find((size) => lines(size) <= 3 && lines(size) * size <= 280) ?? SIZES.at(-1)!;
+/** Wrapped headline lines at a size (bold sans ≈ 0.55em per character). */
+const headlineLines = (text: string, size: number, f: Frame) =>
+  text.split("\n").reduce((n, part) => n + Math.max(1, Math.ceil((part.length * size * 0.55) / f.textW)), 0);
+
+/** Largest headline size whose wrapped lines fit in 3 lines and the frame's headline height. */
+export function headlineSize(text: string, f: Frame = INTERSTITIAL) {
+  return f.sizes.find((size) => headlineLines(text, size, f) <= 3 && headlineLines(text, size, f) * size <= f.maxHeadline) ?? f.sizes.at(-1)!;
 }
 
 /** Where the text block ends: the product is sized to the space between it and the surface. */
-export function textBottom(copy: Layers["copy"]) {
-  const size = headlineSize(copy.headline);
-  const lines = copy.headline.split("\n").reduce((n, part) => n + Math.max(1, Math.ceil((part.length * size * 0.55) / TEXT_W)), 0);
-  const descLines = copy.description ? Math.ceil((copy.description.length * 42 * 0.5) / TEXT_W) : 0;
-  return TEXT_TOP + lines * size + (descLines ? 28 + descLines * 52 : 0);
+export function textBottom(copy: Layers["copy"], f: Frame = INTERSTITIAL) {
+  const size = headlineSize(copy.headline, f);
+  const descLines = copy.description ? Math.ceil((copy.description.length * f.body * 0.5) / f.textW) : 0;
+  return f.textTop + headlineLines(copy.headline, size, f) * size + (descLines ? Math.round(f.body * 0.67) + descLines * Math.round(f.body * 1.24) : 0);
 }
 
 /**
- * Product box: centered, standing on the surface (a card floats a little higher), as large as the room under the
- * text allows. It never overlaps the text: a larger scale only grows a product that is limited by width.
+ * Product box: standing on the frame's surface (a card floats a little higher), as large as the room allows. It never
+ * overlaps the text: a larger scale only grows a product that is limited by width.
  */
-export function productBox(p: NonNullable<Layers["product"]>, size: { width: number; height: number }, copy: Layers["copy"]) {
-  const base = p.kind === "card" ? PRODUCT_BASE - 20 : PRODUCT_BASE;
-  const room = base - (textBottom(copy) + TEXT_GAP);
-  const k = Math.min((room * Math.min(p.scale, 1)) / size.height, ((p.kind === "card" ? 860 : 760) * p.scale) / size.width);
+export function productBox(p: NonNullable<Layers["product"]>, size: { width: number; height: number }, copy: Layers["copy"], f: Frame = INTERSTITIAL) {
+  const card = p.kind === "card";
+  const base = f.product.base - (card ? 20 : 0);
+  const room = base - (f.product.top ?? textBottom(copy, f) + TEXT_GAP);
+  // Beside the copy, it never reaches into the copy's column.
+  const left = f.layout === "side" ? f.margin + f.textW + TEXT_GAP : 0;
+  const widest = Math.min(f.product.maxW * (card ? 860 / 760 : 1) * p.scale, 2 * Math.min(f.product.cx - left, f.w - f.product.cx));
+  const k = Math.min((room * Math.min(p.scale, 1)) / size.height, widest / size.width);
   const width = Math.round(size.width * k);
   const height = Math.round(size.height * k);
-  return { left: Math.round((CANVAS.w - width) / 2), top: base - height, width, height };
+  return { left: Math.round(f.product.cx - width / 2), top: base - height, width, height };
 }

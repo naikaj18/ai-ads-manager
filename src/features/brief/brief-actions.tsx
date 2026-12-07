@@ -1,8 +1,8 @@
 "use client";
 import { ArrowUpRight } from "lucide-react";
 import { useState, useTransition } from "react";
-import { LookPicker } from "@/components/look-picker";
-import type { Look } from "@/features/composer/layers";
+import { OptionPicker } from "@/components/option-picker";
+import { FRAMES, LOOKS, type Format, type Look } from "@/features/composer/layers";
 import { adjustDirection, approveBrief } from "./actions";
 
 export function BriefActions({ campaignId }: { campaignId: string }) {
@@ -10,6 +10,7 @@ export function BriefActions({ campaignId }: { campaignId: string }) {
   const [direction, setDirection] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [look, setLook] = useState<Look>("scene");
+  const [format, setFormat] = useState<Format>("interstitial");
   const [rewriting, startRewrite] = useTransition();
   const [creating, startCreate] = useTransition();
   const busy = rewriting || creating;
@@ -33,7 +34,15 @@ export function BriefActions({ campaignId }: { campaignId: string }) {
           <span className="text-subtle">03 /</span> Background
         </h2>
         <div className="max-w-xl">
-          <LookPicker onChange={setLook} disabled={busy} />
+          <OptionPicker label="Background" options={LOOKS} defaultValue="scene" onChange={setLook} disabled={busy} />
+        </div>
+      </section>
+      <section className="space-y-3">
+        <h2 className="text-sm font-medium">
+          <span className="text-subtle">04 /</span> Format
+        </h2>
+        <div className="max-w-xl">
+          <OptionPicker label="Format" options={FRAMES} defaultValue="interstitial" onChange={setFormat} disabled={busy} />
         </div>
       </section>
       {adjusting && (
@@ -58,7 +67,7 @@ export function BriefActions({ campaignId }: { campaignId: string }) {
         </button>
         <button
           disabled={busy}
-          onClick={() => startCreate(() => approveBrief(campaignId, look))}
+          onClick={() => startCreate(() => approveBrief(campaignId, look, format))}
           className="flex items-center gap-2 rounded-full bg-signal px-6 py-3 font-medium text-white hover:bg-signal/90 disabled:opacity-60"
         >
           {creating ? "Starting your campaign…" : "Create my three ads"} <ArrowUpRight className="size-4" aria-hidden />

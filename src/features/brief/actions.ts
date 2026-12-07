@@ -5,7 +5,7 @@ import { z } from "zod";
 import { track } from "@/adapters/db/events";
 import { db } from "@/adapters/db/server";
 import type { Json } from "@/adapters/db/types";
-import type { Look } from "@/features/composer/layers";
+import type { Format, Look } from "@/features/composer/layers";
 import { findHero } from "@/features/image/hero";
 import { editKit } from "@/features/research/kit-edit";
 import { createAds } from "@/features/studio/generate";
@@ -76,10 +76,10 @@ export async function adjustDirection(campaignId: string, direction: string) {
 }
 
 /** The approval checkpoint: only this starts image generation. */
-export async function approveBrief(campaignId: string, look: Look) {
+export async function approveBrief(campaignId: string, look: Look, format: Format) {
   const { supabase, campaign } = await draft(campaignId);
-  await createAds(supabase, campaign.id, z.enum(["scene", "plain", "photo"]).parse(look));
-  await track(supabase, "brief_approved", { campaignId, look });
+  await createAds(supabase, campaign.id, z.enum(["scene", "plain", "photo"]).parse(look), z.enum(["interstitial", "story", "feed", "landscape"]).parse(format));
+  await track(supabase, "brief_approved", { campaignId, look, format });
   redirect(`/studio/${campaign.id}`);
 }
 

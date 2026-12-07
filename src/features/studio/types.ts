@@ -1,5 +1,5 @@
 import type { Angle } from "@/features/brief";
-import type { Layers, Look } from "@/features/composer/layers";
+import type { Format, Layers, Look } from "@/features/composer/layers";
 
 export interface VersionView {
   id: string;
@@ -13,6 +13,7 @@ export interface VersionView {
   copy: Layers["copy"];
   price: Layers["price"];
   look: Look;
+  format: Format;
   issues: string[];
 }
 

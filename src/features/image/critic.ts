@@ -16,7 +16,7 @@ const small = (png: Buffer) => sharp(png).resize({ width: 540 }).jpeg({ quality:
 /** Advisory only: a second opinion logged next to the ad. The product pixels are already restored by code. */
 export async function critique(ad: Buffer, reference: Buffer | null) {
   const content = [
-    { type: "text" as const, text: "Image 1 is a finished 9:16 social ad." + (reference ? " Image 2 is the original product photo." : "") },
+    { type: "text" as const, text: "Image 1 is a finished social ad." + (reference ? " Image 2 is the original product photo." : "") },
     { type: "file" as const, data: await small(ad), mediaType: "image/jpeg" },
     ...(reference ? [{ type: "file" as const, data: await small(reference), mediaType: "image/jpeg" }] : []),
     { type: "text" as const, text: "Review the ad as a strict creative director." },

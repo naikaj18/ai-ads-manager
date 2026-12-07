@@ -17,11 +17,12 @@ const Refinement = z.object({
     .nullable()
     .optional(),
   look: z.enum(["scene", "plain", "photo"]).optional(),
+  format: z.enum(["interstitial", "story", "feed", "landscape"]).optional(),
 });
 
 export async function refineAd(adId: string, input: z.infer<typeof Refinement>) {
-  const { feedback, copy, price, look } = Refinement.parse(input);
-  await refine(await db(), id.parse(adId), { feedback: feedback || undefined, copy, price, look });
+  const { feedback, copy, price, look, format } = Refinement.parse(input);
+  await refine(await db(), id.parse(adId), { feedback: feedback || undefined, copy, price, look, format });
   refresh();
 }
 

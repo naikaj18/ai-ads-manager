@@ -58,6 +58,7 @@ async function Studio({ params, searchParams }: PageProps<"/studio/[id]">) {
         copy: (v.layers as unknown as Layers).copy,
         price: (v.layers as unknown as Layers).price,
         look: (v.layers as unknown as Layers).background.look ?? "scene",
+        format: (v.layers as unknown as Layers).format ?? "interstitial",
         issues: ((v.critic as { sceneIssues?: string[] } | null)?.sceneIssues ?? []).slice(0, 3),
       })),
     };

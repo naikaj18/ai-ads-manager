@@ -32,6 +32,16 @@ export function agentTools(supabase: Db, campaign: Campaign) {
         return "New version started.";
       },
     }),
+    setFormat: tool({
+      description:
+        "Remake an ad for another placement: interstitial (full screen in an app), story (Instagram or TikTok Stories), feed (Instagram or Facebook feed, 4:5) or landscape (link ads, 1.91:1). Paints a new background, about 30 seconds.",
+      inputSchema: z.object({ adId: z.string().uuid(), format: z.enum(["interstitial", "story", "feed", "landscape"]) }),
+      execute: async ({ adId, format }) => {
+        await ownAd(supabase, campaign.id, adId);
+        await refine(supabase, adId, { format });
+        return "New version started.";
+      },
+    }),
     editCopy: tool({
       description: "Set an ad's words exactly as the marketer dictated them. Ready in a second, no new image.",
       inputSchema: z.object({
@@ -59,6 +69,7 @@ How you work:
 - Feedback about an ad's look, mood, copy or product size: reviseAd. Feedback for "all" or "them": call reviseAd for each ad.
 - Exact words the marketer dictates: editCopy.
 - No background, a plain or brand-color background, the original product photo, or back to a scene: setBackground.
+- Another placement or size (Stories, feed, landscape, back to full screen): setFormat.
 - When unsure which ad they mean, ask in one sentence.
 
 Rules:

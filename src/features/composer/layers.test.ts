@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CANVAS, fitsScene, headlineSize, planLayers, priceTag, productBox, textBottom, tidyHeadline, type Layers } from "./layers";
+import { fitsScene, FRAMES, headlineSize, planLayers, priceTag, productBox, textBottom, tidyHeadline, type Layers } from "./layers";
 
 describe("priceTag", () => {
   it("shows the was-price only for a real discount", () => {
@@ -17,14 +17,24 @@ describe("layout", () => {
     expect(headlineSize("Made for every coffee run, commute and weekend away")).toBeLessThan(100);
   });
 
-  it("never lets the product overlap the text or leave the frame", () => {
-    for (const scale of [0.7, 1, 1.2])
-      for (const size of [{ width: 600, height: 1000 }, { width: 1200, height: 500 }]) {
-        const box = productBox({ path: "p", kind: "cutout", scale }, size, copy);
-        expect(box.top).toBeGreaterThan(textBottom(copy));
-        expect(box.left).toBeGreaterThanOrEqual(0);
-        expect(box.left + box.width).toBeLessThanOrEqual(CANVAS.w);
-      }
+  it("never lets the product overlap the text, the button or leave the frame, in every format", () => {
+    for (const f of Object.values(FRAMES))
+      for (const kind of ["cutout", "card"] as const)
+        for (const scale of [0.7, 1, 1.2])
+          for (const size of [{ width: 600, height: 1000 }, { width: 1200, height: 500 }]) {
+            const box = productBox({ path: "p", kind, scale }, size, copy, f);
+            if (f.layout === "side") expect(box.left).toBeGreaterThan(f.margin + f.textW);
+            else expect(box.top).toBeGreaterThan(textBottom(copy, f));
+            expect(box.top).toBeGreaterThanOrEqual(0);
+            expect(box.top + box.height).toBeLessThan(f.cta.row && f.layout === "side" ? f.h : f.cta.top);
+            expect(box.left).toBeGreaterThanOrEqual(0);
+            expect(box.left + box.width).toBeLessThanOrEqual(f.w);
+          }
+  });
+
+  it("keeps a story's copy and button out of the app's top and bottom UI", () => {
+    expect(FRAMES.story.logo.top).toBeGreaterThanOrEqual(250);
+    expect(FRAMES.story.cta.top + 80 + 26 + FRAMES.story.cta.h).toBeLessThanOrEqual(FRAMES.story.h - 340);
   });
 
   it("grows a wide product when asked for a larger one", () => {
@@ -42,6 +52,11 @@ describe("fitsScene", () => {
     expect(fitsScene({ ...painted, copy: { ...copy, cta: "Buy now" } }, painted)).toBe(true);
     expect(fitsScene({ ...painted, product: { ...product, scale: 1.2 } }, painted)).toBe(false);
     expect(fitsScene({ ...painted, copy: { ...copy, headline: "A much longer headline that wraps onto three full lines here" } }, painted)).toBe(false);
+  });
+
+  it("keeps a landscape scene when the copy changes, since the copy sits beside the product", () => {
+    const wide = { ...painted, format: "landscape" as const, copy: { ...copy, headline: "A much longer headline that wraps onto three full lines here" } };
+    expect(fitsScene(wide, { ...painted, format: "landscape" })).toBe(true);
   });
 
   it("always fits a scene painted without the product", () => {

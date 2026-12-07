@@ -2,9 +2,9 @@
 import { ArrowUpRight, Download } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { LookPicker } from "@/components/look-picker";
+import { OptionPicker } from "@/components/option-picker";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import type { Look } from "@/features/composer/layers";
+import { FRAMES, LOOKS, type Format, type Look } from "@/features/composer/layers";
 import { refineAd, setApproved } from "./actions";
 import { busy, type AdView, type VersionView } from "./types";
 
@@ -13,7 +13,7 @@ const CHIPS = ["More premium", "Larger product", "More minimal", "Bolder colors"
 function Preview({ v, label }: { v: VersionView; label: string }) {
   return (
     <figure className="flex flex-col items-center gap-2">
-      <div className="aspect-[9/16] w-full max-w-64 overflow-hidden rounded-2xl border border-line bg-card shadow-sm">
+      <div style={{ aspectRatio: `${FRAMES[v.format].w} / ${FRAMES[v.format].h}` }} className="w-full max-w-64 overflow-hidden rounded-2xl border border-line bg-card shadow-sm">
         {v.url && <img src={v.url} alt={v.copy.headline} className="size-full object-cover" />}
       </div>
       <figcaption className="text-center text-sm">
@@ -54,11 +54,13 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
     const price = text("price") ? { now: text("price"), was: text("was") || null } : null;
     const repriced = JSON.stringify(price) !== JSON.stringify(latest.price);
     const look = text("look") as Look;
+    const format = text("format") as Format;
     const relook = look !== latest.look;
-    if (!feedback && !Object.keys(changed).length && !repriced && !relook) return setError("Change the copy, price or background, pick a chip or write what to change.");
+    const reformat = format !== latest.format;
+    if (!feedback && !Object.keys(changed).length && !repriced && !relook && !reformat) return setError("Change the copy, price, background or format, or write what to change.");
     start(async () => {
       try {
-        await refineAd(ad.id, { feedback, copy: changed, ...(repriced && { price }), ...(relook && { look }) });
+        await refineAd(ad.id, { feedback, copy: changed, ...(repriced && { price }), ...(relook && { look }), ...(reformat && { format }) });
         setChips([]);
         setError(null);
       } catch {
@@ -86,7 +88,7 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
             {latest ? (
               <div className={`grid gap-6 ${previous ? "grid-cols-2" : "grid-cols-1"}`}>
                 {previous && <Preview v={previous} label="Previous" />}
-                <Preview v={latest} label={previous ? "Latest" : "9:16"} />
+                <Preview v={latest} label={previous ? "Latest" : FRAMES[latest.format].label} />
               </div>
             ) : (
               <p className="py-24 text-center text-subtle">{failed ? "This ad couldn't be made. Try again from the gallery." : "The first version is still being created…"}</p>
@@ -171,7 +173,11 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
             </div>
             <div className="space-y-1 text-sm">
               Background
-              <LookPicker name="look" defaultValue={latest?.look} disabled={working} />
+              <OptionPicker label="Background" options={LOOKS} name="look" defaultValue={latest?.look ?? "scene"} disabled={working} />
+            </div>
+            <div className="space-y-1 text-sm">
+              Format
+              <OptionPicker label="Format" options={FRAMES} name="format" defaultValue={latest?.format ?? "interstitial"} disabled={working} />
             </div>
             <label className="block space-y-1 text-sm">
               Additional feedback
@@ -186,7 +192,7 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
                 {latest.approved ? "Unapprove this version" : "✓ Approve this version"}
               </button>
             )}
-            <p className="text-xs text-subtle">Copy and price changes, a brand-color or store-photo background are ready in seconds. A new AI scene takes about 30.</p>
+            <p className="text-xs text-subtle">Copy and price changes, a brand-color or store-photo background are ready in seconds. A new AI scene or format takes about 30.</p>
           </form>
         </div>
       </DialogContent>

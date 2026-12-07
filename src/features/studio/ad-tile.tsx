@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState, useTransition } from "react";
+import { FRAMES } from "@/features/composer/layers";
 import { retryAd, setApproved } from "./actions";
 import { busy, shown, type AdView } from "./types";
 
@@ -11,9 +12,14 @@ export function AdTile({ ad, index, href }: { ad: AdView; index: number; href: s
   const v = shown(ad);
   const latest = ad.versions.at(-1);
   const working = busy(ad);
+  const f = FRAMES[(v ?? latest)?.format ?? "interstitial"];
   return (
     <article className="flex flex-col gap-3">
-      <Link href={href} scroll={false} className="relative block aspect-[9/16] overflow-hidden rounded-2xl border border-line bg-card shadow-sm transition hover:shadow-md">
+      <Link
+        href={href}
+        scroll={false}
+        style={{ aspectRatio: `${f.w} / ${f.h}` }}
+        className="relative block overflow-hidden rounded-2xl border border-line bg-card shadow-sm transition hover:shadow-md">
         {v?.url ? (
           <img src={v.url} alt={v.copy.headline} className="size-full object-cover" />
         ) : latest?.status === "failed" ? (

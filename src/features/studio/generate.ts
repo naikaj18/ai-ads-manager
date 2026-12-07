@@ -9,7 +9,7 @@ import { get, put } from "@/adapters/storage";
 import type { ProductImage } from "@/core/catalog";
 import type { Kit } from "@/core/kit";
 import type { Angle, Brief } from "@/features/brief";
-import { fitsScene, LOOKS, planLayers, productBox, type Layers, type Look } from "@/features/composer/layers";
+import { fitsScene, FRAMES, frameOf, LOOKS, planLayers, productBox, type Format, type Layers, type Look } from "@/features/composer/layers";
 import { render } from "@/features/composer/render";
 import { aroundPrompt, backgroundPrompt, paintAround, paintBackground, plainBackground } from "@/features/image/background";
 import { critique } from "@/features/image/critic";
@@ -69,6 +69,7 @@ async function paintScene(supabase: Db, chosen: Layers, feedback: string[], phot
   // A brand ad has no store photo: it gets a scene.
   const look = chosen.background.look === "photo" && !photo ? "scene" : (chosen.background.look ?? "scene");
   const l = { ...chosen, background: { ...chosen.background, look } };
+  const f = frameOf(l);
   const loose = { ...l, background: { ...l.background, grounded: false }, product: l.product && { ...l.product, box: undefined } };
   if (look === "photo" && photo) {
     const res = await safeFetch(photo, {}, 10_000);
@@ -78,14 +79,14 @@ async function paintScene(supabase: Db, chosen: Layers, feedback: string[], phot
   if (look === "scene" && l.product?.kind === "cutout") {
     const product = await get(supabase, l.product.path);
     const { width = 1, height = 1 } = await sharp(product).metadata();
-    const box = productBox(l.product, { width, height }, l.copy);
-    const painted = await paintAround(product, box, aroundPrompt(l.background.prompt, feedback)).catch((e) => console.error("scene around the product failed, using plain", e));
+    const box = productBox(l.product, { width, height }, l.copy, f);
+    const painted = await paintAround(product, box, aroundPrompt(l.background.prompt, feedback, f), f).catch((e) => console.error("scene around the product failed, using plain", e));
     if (painted) return { background: painted, ai: true, layers: { ...l, background: { ...l.background, grounded: true }, product: { ...l.product, box } } };
   } else if (look === "scene") {
-    const painted = await paintBackground(backgroundPrompt(l.background.prompt, l.product?.kind ?? "none", feedback)).catch((e) => console.error("background failed, using plain", e));
+    const painted = await paintBackground(backgroundPrompt(l.background.prompt, l.product ? "card" : "none", feedback, f), f).catch((e) => console.error("background failed, using plain", e));
     if (painted) return { background: painted, ai: true, layers: l };
   }
-  return { background: await plainBackground(l.background.color), ai: false, layers: loose };
+  return { background: await plainBackground(l.background.color, f), ai: false, layers: loose };
 }
 
 /** Layer 1 is painted, then every layer is drawn on top. */
@@ -130,7 +131,7 @@ async function paintVariant(supabase: Db, id: string) {
 const paintLater = (supabase: Db, ids: string[]) => after(() => Promise.allSettled(ids.map((id) => paintVariant(supabase, id))));
 
 /** "Create my three ads": one ad per approved angle, all built on the chosen product's real photo. */
-export async function createAds(supabase: Db, campaignId: string, look: Look = "scene") {
+export async function createAds(supabase: Db, campaignId: string, look: Look = "scene", format: Format = "interstitial") {
   const { data: c, error } = await supabase
     .from("campaigns")
     .select("id, workspace_id, brand_id, status, brief, brands!inner(kit), products(id, workspace_id, title, images, hero, price, compare_at_price, currency)")
@@ -155,7 +156,7 @@ export async function createAds(supabase: Db, campaignId: string, look: Look = "
     .insert(
       ads.map((ad) => ({
         ad_id: ad.id,
-        layers: asJson(planLayers(kit, ad.angle as unknown as Angle, p ? { ...p, hero } : null, logo, look)),
+        layers: asJson(planLayers(kit, ad.angle as unknown as Angle, p ? { ...p, hero } : null, logo, look, format)),
         change_summary: "First version",
       })),
     )
@@ -206,6 +207,7 @@ export interface Refinement {
   /** Typed by the marketer, applied as is; null hides the tag. */
   price?: Layers["price"];
   look?: Look;
+  format?: Format;
 }
 
 /**
@@ -213,22 +215,24 @@ export interface Refinement {
  * rewrites copy, background brief and product size; only a changed look, a resized product or copy that would run
  * into a product the scene was painted around paints a new background.
  */
-export async function refine(supabase: Db, adId: string, { feedback, copy = {}, price, look }: Refinement) {
+export async function refine(supabase: Db, adId: string, { feedback, copy = {}, price, look, format }: Refinement) {
   const parent = await newest(supabase, adId, true);
   const edited = (Object.keys(copy) as (keyof Layers["copy"])[]).filter((k) => copy[k] && copy[k] !== parent.layers.copy[k]);
   const repriced = price !== undefined && JSON.stringify(price) !== JSON.stringify(parent.layers.price);
-  const relook = look !== undefined && look !== (parent.layers.background.look ?? "scene");
+  const relook = (look !== undefined && look !== (parent.layers.background.look ?? "scene")) || (format !== undefined && format !== (parent.layers.format ?? "interstitial"));
   let layers: Layers = {
     ...parent.layers,
     copy: { ...parent.layers.copy, ...Object.fromEntries(edited.map((k) => [k, copy[k]])) },
     locked: { ...parent.layers.locked, ...Object.fromEntries(edited.map((k) => [k, true])) },
     price: repriced ? price! : parent.layers.price,
-    background: relook ? { ...parent.layers.background, look } : parent.layers.background,
+    background: { ...parent.layers.background, look: look ?? parent.layers.background.look },
+    format: format ?? parent.layers.format,
   };
   const typed = [
     ...edited.map((k) => `Your ${k === "cta" ? "button text" : k}`),
     ...(repriced ? [price ? "Your price" : "Price tag hidden"] : []),
-    ...(relook ? [`Background: ${LOOKS[look!]}`] : []),
+    ...(look && look !== (parent.layers.background.look ?? "scene") ? [`Background: ${LOOKS[look].label}`] : []),
+    ...(format && format !== (parent.layers.format ?? "interstitial") ? [`Format: ${FRAMES[format].label}`] : []),
   ];
   if (!feedback) {
     if (!typed.length) return;

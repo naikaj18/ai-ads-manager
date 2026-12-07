@@ -9,7 +9,7 @@ import { Message, MessageContent, MessageResponse } from "@/components/ai-elemen
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from "@/components/ai-elements/prompt-input";
 import type { AgentMessage } from "./tools";
 
-const LABELS: Record<string, string> = { reviseAd: "Start a new version", editCopy: "Update the copy", setBackground: "Switch the background" };
+const LABELS: Record<string, string> = { reviseAd: "Start a new version", editCopy: "Update the copy", setBackground: "Switch the background", setFormat: "Change the format" };
 const CHIPS = ["More premium", "Bolder colors", "Shorter copy"];
 
 function ToolStep({ part }: { part: ToolUIPart }) {
