@@ -5,7 +5,7 @@ import sharp, { type OverlayOptions } from "sharp";
 import { luminance } from "@/core/color";
 import { plainBackground } from "@/features/image/background";
 import { loadFont } from "./fonts";
-import { copyBlock, frameOf, productBox, type Box, type Frame, type Layers } from "./layers";
+import { CARD_BLUR, copyBlock, frameOf, PORTRAIT_BLUR, productBox, type Box, type Frame, type Layers } from "./layers";
 import { Overlay } from "./overlay";
 
 /** Below this contrast with the ink, a pixel behind the copy is a problem (WCAG AA for body text). */
@@ -98,11 +98,13 @@ export async function render(l: Layers, a: { background: Buffer; product: Buffer
   // The store-photo look: the photo is the card. A lifestyle photo, blurred, is its own backdrop; a packshot sits on the brand color.
   const photo = l.background.look === "photo";
   const kind = photo ? "card" : l.product?.kind;
+  const bleed = kind === "cutout" && !!l.product?.bleed;
   const productImage = photo ? a.background : a.product;
   const backdrop = photo && l.product?.kind === "cutout" ? await plainBackground(l.background.color, f) : a.background;
   const cover = sharp(backdrop).resize(f.w, f.h, { fit: "cover" });
   // A framed photo brings its own backdrop: blurred, the scene becomes atmosphere instead of a second photo competing with it.
-  const bg = await (kind === "card" ? cover.blur(24) : cover).png().toBuffer();
+  // A model running off the bottom stands in front of it, as in a portrait: the scene a little out of focus.
+  const bg = await (kind === "card" ? cover.blur(CARD_BLUR) : bleed ? cover.blur(PORTRAIT_BLUR) : cover).png().toBuffer();
   const c = copyBlock(l);
   const behind = await lums(bg, within({ left: c.x, top: c.y - 20, width: c.width, height: c.bottom - c.y + 40 }, f));
   const mean = behind.reduce((sum, v) => sum + v, 0) / behind.length;
@@ -116,7 +118,7 @@ export async function render(l: Layers, a: { background: Buffer; product: Buffer
     const box = l.place?.product ?? l.product.box ?? productBox({ ...l.product, kind }, { width, height }, l.copy, f);
     const img = await sharp(productImage).resize(box.width, box.height).png().toBuffer();
     // A grounded scene already has the product's real shadow.
-    if (!l.background.grounded) out.push({ input: shadow(kind, box, f) });
+    if (!l.background.grounded && !bleed) out.push({ input: shadow(kind, box, f) });
     out.push({ input: kind === "card" ? await rounded(img, box.width, box.height) : img, left: box.left, top: box.top });
   }
 

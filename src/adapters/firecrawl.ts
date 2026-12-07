@@ -13,8 +13,8 @@ export type Page = {
   markdown?: string;
   rawHtml?: string;
   branding?: Branding;
-  json?: { products?: { title: string; url?: string; price?: number; image?: string }[]; categories?: { name: string; url: string }[] };
-  metadata?: { title?: string; description?: string; language?: string };
+  json?: { products?: { title: string; url?: string; price?: number; image?: string }[]; categories?: { name: string; url: string }[]; images?: string[] };
+  metadata?: { title?: string; description?: string; language?: string; statusCode?: number };
 };
 
 export const productsFormat = {
@@ -38,6 +38,14 @@ export const productsFormat = {
       },
     },
   },
+};
+
+/** A product page's own photos, at full size: listing pages show only thumbnails. */
+export const galleryFormat = {
+  type: "json",
+  prompt:
+    "The photos of this page's product in its image gallery, in order, as image URLs at the largest size the page offers. Only photos of this product: no other products, icons, color swatches or banners.",
+  schema: { type: "object", properties: { images: { type: "array", items: { type: "string" } } } },
 };
 
 export async function scrape(url: string, formats: unknown[], timeoutMs = 60_000): Promise<Page> {

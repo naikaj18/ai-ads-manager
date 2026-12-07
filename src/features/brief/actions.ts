@@ -26,7 +26,7 @@ async function draft(campaignId: string) {
   return { supabase, campaign: data };
 }
 
-const PRODUCT = "id, workspace_id, title, product_type, price, compare_at_price, currency, images, hero";
+const PRODUCT = "id, workspace_id, title, product_type, price, compare_at_price, currency, images, hero, url";
 
 /**
  * Any product of the brand can lead. One without an ad photo yet gets it now, and one of another product type than

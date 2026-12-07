@@ -19,12 +19,24 @@ const isShadow = (data: Buffer, i: number) => {
 };
 
 const rgba = (buf: Buffer) => sharp(buf).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+const preview = async (buf: Buffer) => rgba(await sharp(buf).resize({ width: 256, withoutEnlargement: true }).toBuffer());
 
-/** Packshot: all four corners transparent or near-white. */
+/** Packshot: all four corners transparent, white or a light studio grey: background the cut-out removes. */
 export async function isPackshot(buf: Buffer) {
-  const { data, info } = await rgba(buf);
+  const { data, info } = await preview(buf);
   const corners = [[2, 2], [info.width - 3, 2], [2, info.height - 3], [info.width - 3, info.height - 3]];
-  return corners.every(([x, y]) => isBg(data, y * info.width + x, 235));
+  return corners.every(([x, y]) => isBg(data, y * info.width + x, 220));
+}
+
+/** Border pixels that may be product (anti-aliasing, a sole grazing the edge) in a photo that still shows all of it. */
+const EDGE_TOUCH = 0.02;
+
+/** The whole product is in the photo: its border is background. A model cut off at the knees can't stand in a scene. */
+export async function isWhole(buf: Buffer) {
+  const { data, info } = await preview(buf);
+  const { width: w, height: h } = info;
+  const border = [...Array(w).keys()].flatMap((x) => [x, (h - 1) * w + x]).concat([...Array(h).keys()].flatMap((y) => [y * w, y * w + w - 1]));
+  return border.filter((i) => !isBg(data, i, 220) && !isShadow(data, i)).length <= EDGE_TOUCH * border.length;
 }
 
 /** Pixels 4-connected to `seeds` that pass `test`; each pixel is claimed once across calls via `seen`. */

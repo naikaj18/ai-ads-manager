@@ -2,7 +2,7 @@
 import { useEffect, useId, useState, useTransition, type PointerEvent } from "react";
 import { readableOn } from "@/core/color";
 import { same } from "@/core/same";
-import { frameOf, productBox, type Box, type Layers, type Part, type Spot } from "@/features/composer/layers";
+import { CARD_BLUR, frameOf, PORTRAIT_BLUR, productBox, type Box, type Layers, type Part, type Spot } from "@/features/composer/layers";
 import { fontNames, Overlay } from "@/features/composer/overlay";
 import { layoutOf, refineAd } from "./actions";
 
@@ -52,6 +52,7 @@ export function LayoutEditor({ adId, variantId, onClose }: Props) {
   const k = Math.min(VIEW.w / f.w, VIEW.h / f.h);
   const photo = l.background.look === "photo";
   const kind = photo ? "card" : l.product?.kind;
+  const blur = kind === "card" ? CARD_BLUR : kind === "cutout" && l.product?.bleed ? PORTRAIT_BLUR : 0;
   const productSrc = photo ? data.background : data.product;
   const auto = l.product && kind && natural ? productBox({ ...l.product, kind }, natural, l.copy, f) : null;
   const box = l.place?.product ?? l.product?.box ?? auto;
@@ -142,8 +143,8 @@ export function LayoutEditor({ adId, variantId, onClose }: Props) {
           {photo && l.product?.kind === "cutout" ? (
             <div className="absolute inset-0" style={{ background: `linear-gradient(${l.background.color}8c, ${l.background.color}), #ffffff` }} />
           ) : (
-            // A framed photo sits on a blurred copy of the scene, as in the PNG.
-            <img src={data.background} alt="" className={`absolute inset-0 size-full object-cover ${kind === "card" ? "scale-110 blur-[24px]" : ""}`} />
+            // A framed photo, or a model running off the bottom, sits on a blurred copy of the scene, as in the PNG.
+            <img src={data.background} alt="" className={`absolute inset-0 size-full object-cover ${blur ? "scale-110" : ""}`} style={{ filter: blur ? `blur(${blur}px)` : undefined }} />
           )}
           {l.product && productSrc && (
             <img

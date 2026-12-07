@@ -6,6 +6,9 @@ import type { Box, Frame } from "@/features/composer/layers";
 
 /** Where the headline and the product go in the frame. */
 const spots = (f: Frame) => (f.layout === "side" ? { copy: "The left part", product: "on the right" } : { copy: "The upper part", product: "in the middle" });
+/** The headline's area: softer, yet the same scene (asked as "out of focus", models painted a blurred band). */
+const quiet = (f: Frame) =>
+  `${spots(f).copy} of the same photograph is calmer and softer (sky, a wall, distant background) because a headline sits there: the scene simply continues, never a separate strip.`;
 
 /** Layer 1 for a card or a brand ad: a scene with no product in it, painted from the brief. */
 export function backgroundPrompt(scene: string, stage: "card" | "none", feedback: string[], f: Frame) {
@@ -15,8 +18,8 @@ export function backgroundPrompt(scene: string, stage: "card" | "none", feedback
     stage === "card"
       ? `The frame stays simple and uncluttered ${spots(f).product}, because a product photo will be placed there later.`
       : "The frame can carry the mood of the scene, with nothing that competes with a headline.",
-    `${spots(f).copy} shows the same setting, softly out of focus and uncluttered (a plain wall, curtain, sky or window light), because a headline sits on it.`,
-    "It is one continuous photograph: no bands, borders, panels or flat blocks of color.",
+    quiet(f),
+    "It is one continuous photograph from edge to edge: no bands, seams, borders, panels, blurred strips or flat blocks of color.",
     "Shallow depth of field, soft natural light, high-end commercial photography.",
     "No products, no phones, no devices, no packaging, no people, no hands, no text, no letters, no logos.",
     feedback.length ? `The marketer asked for these changes to earlier versions:\n- ${feedback.join("\n- ")}` : "",
@@ -32,10 +35,11 @@ export function aroundPrompt(scene: string, feedback: string[], f: Frame) {
     "Turn the blank canvas into a high-end commercial product photograph built around this exact product:",
     scene,
     "Keep the product exactly as it is: same position, size, angle, shape, colors and printing. Do not redraw, move, resize, recolor, crop or duplicate it, and put nothing in front of it.",
+    "If a model wears the product, keep them exactly as they are too: they stand naturally in the scene with their feet on the ground, and where the photo cuts their body off, continue it below.",
     "Match the camera to how the product was photographed: an item shot from above (clothing laid flat, a wallet) lies flat on a surface seen from above; an item shot from the side stands on a surface seen from the side. Adapt the setting to that camera angle.",
     "It rests on a real surface with a soft, realistic contact shadow, and the scene's light direction, color temperature and perspective match the light already on the product. Choose colors that flatter it.",
-    `${spots(f).copy} shows the same setting, softly out of focus and uncluttered, because a headline sits there.`,
-    "One continuous photograph. No text, letters or logos, no people or hands, no other products and no second copy of this product.",
+    quiet(f),
+    "One continuous photograph from edge to edge: no bands, seams, borders, panels or blurred strips. No text, letters or logos, no other people or hands, no other products and no second copy of this product.",
     feedback.length ? `The marketer asked for these changes to earlier versions:\n- ${feedback.join("\n- ")}` : "",
   ]
     .filter(Boolean)

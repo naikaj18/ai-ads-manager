@@ -1,8 +1,10 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import sharp from "sharp";
 import { admin } from "@/adapters/db/admin";
 import type { Database, Json } from "@/adapters/db/types";
-import { productsFormat, scrape, type Page } from "@/adapters/firecrawl";
+import { productsFormat, scrape, type Branding, type Page } from "@/adapters/firecrawl";
+import { safeFetch } from "@/adapters/safe-fetch";
 import { fetchShopify } from "@/adapters/shopify";
 import type { StoreProduct } from "@/core/catalog";
 import { completeness, field, mergeKit, type Kit } from "@/core/kit";
@@ -76,18 +78,37 @@ async function collectCached(domain: string, origin: string): Promise<Raw> {
   return raw;
 }
 
-function buildKit(raw: Raw, p: Profile | null): Kit {
+/** A logo is flat (real ones measured 1 to 41 colors, a campaign banner 398) and big enough to print (a favicon is not). */
+const LOGO_COLORS = 100;
+const LOGO_MIN_PX = 120;
+
+async function isLogo(url: string) {
+  const res = await safeFetch(url, {}, 10_000);
+  if (!res.ok) return false;
+  const img = sharp(Buffer.from(await res.arrayBuffer()), { density: 72 });
+  const { format, width = 0, height = 0 } = await img.metadata();
+  const { data } = await img.resize(96, 96, { fit: "inside" }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const colors = new Set<number>();
+  for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 128) colors.add(((data[i] >> 4) << 8) | ((data[i + 1] >> 4) << 4) | (data[i + 2] >> 4));
+  return (format === "svg" || Math.max(width, height) >= LOGO_MIN_PX) && colors.size <= LOGO_COLORS;
+}
+
+/** Firecrawl's branding sometimes names a homepage banner as the logo: the first candidate that is one. None makes the checkpoint ask. */
+async function pickLogo(b?: Branding) {
+  const https = (u?: string) => (u?.startsWith("http") ? u.replace(/^http:/, "https:") : null);
+  for (const url of new Set([b?.logo, b?.images?.logo, b?.images?.favicon].map(https))) if (url && (await isLogo(url).catch(() => false))) return url;
+  return null;
+}
+
+function buildKit(raw: Raw, p: Profile | null, logo: string | null): Kit {
   const b = raw.page?.branding;
   const hex = (c?: string) => (c && /^#[0-9a-f]{3,8}$/i.test(c) ? c : null);
-  const https = (u?: string) => (u?.startsWith("http") ? u.replace(/^http:/, "https:") : null);
   const primary = hex(b?.colors?.primary);
   const font = (role: string) => b?.fonts?.find((f) => f.role === role)?.family;
   const heading = font("heading") ?? font("body");
-  const logo = https(b?.logo ?? b?.images?.logo);
   return {
     name: field(b?.brandName ?? raw.shopify?.meta.name ?? raw.page?.metadata?.title, "scraped"),
-    // A favicon is not a usable ad logo; leaving it empty makes the checkpoint ask for one.
-    logo: field(logo && !/favicon|\.ico(\?|$)/i.test(logo) ? logo : null, "scraped"),
+    logo: field(logo, "scraped"),
     colors: field(
       primary ? {
         primary,
@@ -122,7 +143,8 @@ export async function research(db: SupabaseClient<Database>, brand: BrandRow) {
   try {
     await step(0);
     const raw = await collectCached(brand.domain, brand.url);
-    let kit = mergeKit(brand.kit as Partial<Kit>, buildKit(raw, null));
+    const logo = await pickLogo(raw.page?.branding);
+    let kit = mergeKit(brand.kit as Partial<Kit>, buildKit(raw, null, logo));
     await step(2, { kit: kit as unknown as NonNullable<Json> });
     // Products the store no longer lists (or listed under another id) drop out of suggestions and search; campaigns keep theirs.
     if (raw.products.length) {
@@ -144,6 +166,8 @@ export async function research(db: SupabaseClient<Database>, brand: BrandRow) {
         currency: raw.shopify?.meta.currency ?? null,
         available: p.available,
         images: p.images,
+        // Found again from the store's current photos when next needed; ads already made keep their own file.
+        hero: null,
       }));
       const save = () => db.from("products").upsert(rows, { onConflict: "brand_id,external_id" });
       const { error } = await save().then((r) => (r.error ? save() : r));
@@ -159,7 +183,7 @@ export async function research(db: SupabaseClient<Database>, brand: BrandRow) {
       console.error("profile extraction failed", e);
       return null;
     });
-    kit = mergeKit(brand.kit as Partial<Kit>, buildKit(raw, profile));
+    kit = mergeKit(brand.kit as Partial<Kit>, buildKit(raw, profile, logo));
     await step(4, { kit: kit as unknown as NonNullable<Json>, insight: profile?.insight ?? null, report: completeness(kit, raw.products) });
     await draftCampaign(db, { id: brand.id, kit: kit as unknown as NonNullable<Json> }).catch((e) => console.error("brief failed", brand.domain, e));
     await step(5, { status: "ready", error: null });

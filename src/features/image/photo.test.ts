@@ -2,7 +2,7 @@ import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-const { cutout, isPackshot } = await import("./photo");
+const { cutout, isPackshot, isWhole } = await import("./photo");
 
 describe("cutout", () => {
   it("makes the white background transparent and keeps the product opaque", async () => {
@@ -71,6 +71,18 @@ describe("isPackshot", () => {
     expect(await isPackshot(await make("#ffffff"))).toBe(true);
     expect(await isPackshot(await make({ r: 0, g: 0, b: 0, alpha: 0 }))).toBe(true);
     expect(await isPackshot(await make("#1e1e1e"))).toBe(false);
+    // A studio's light cool grey, as on The North Face's photos.
+    expect(await isPackshot(await make("#dfe3e6"))).toBe(true);
+  });
+});
+
+describe("isWhole", () => {
+  it("accepts a product inside the photo, rejects one the photo cuts off", async () => {
+    const product = await sharp({ create: { width: 40, height: 60, channels: 3, background: "#1e2a44" } }).png().toBuffer();
+    const photo = (top: number) =>
+      sharp({ create: { width: 100, height: 100, channels: 3, background: "#e8ebee" } }).composite([{ input: product, left: 30, top }]).png().toBuffer();
+    expect(await isWhole(await photo(20))).toBe(true);
+    expect(await isWhole(await photo(40))).toBe(false);
   });
 });
 

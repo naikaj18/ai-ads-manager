@@ -25,7 +25,7 @@ async function ensureLogo(supabase: Db, workspaceId: string, brandId: string, ur
   try {
     const res = await safeFetch(url, {}, 10_000);
     if (!res.ok) return null;
-    const png = await sharp(Buffer.from(await res.arrayBuffer()), { density: 300 }).resize({ height: 192, withoutEnlargement: true }).png().toBuffer();
+    const png = await sharp(Buffer.from(await res.arrayBuffer()), { density: 300 }).trim().resize({ height: 192, withoutEnlargement: true }).png().toBuffer();
     const path = `${workspaceId}/brands/${brandId}/logo.png`;
     await put(supabase, path, png);
     return path;
@@ -80,7 +80,8 @@ async function paintScene(supabase: Db, chosen: Layers, feedback: string[], phot
     if (!res.ok) throw new Error(`product photo: HTTP ${res.status}`);
     return { background: Buffer.from(await res.arrayBuffer()), ai: false, layers: loose };
   }
-  if (look === "scene" && l.product?.kind === "cutout") {
+  // A product running off the ad's bottom has no surface to stand on: it goes on a scene of its own, blurred behind it.
+  if (look === "scene" && l.product?.kind === "cutout" && !l.product.bleed) {
     const product = await get(supabase, l.product.path);
     const { width = 1, height = 1 } = await sharp(product).metadata();
     const box = l.place?.product ?? productBox(l.product, { width, height }, l.copy, f);
@@ -138,7 +139,7 @@ const paintLater = (supabase: Db, ids: string[]) => after(() => Promise.allSettl
 export async function createAds(supabase: Db, campaignId: string, look: Look = "scene", format: Format = "interstitial") {
   const { data: c, error } = await supabase
     .from("campaigns")
-    .select("id, workspace_id, brand_id, status, brief, brands!inner(kit), products(id, workspace_id, title, images, hero, price, compare_at_price, currency)")
+    .select("id, workspace_id, brand_id, status, brief, brands!inner(kit), products(id, workspace_id, title, images, hero, url, price, compare_at_price, currency)")
     .eq("id", campaignId)
     .single();
   if (error) throw new Error(error.message);

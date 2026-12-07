@@ -100,7 +100,7 @@ export const anglesFor = (kit: Json, direction: string | null, hero: Row) => pla
 export async function writeBrief(supabase: Db, brand: { id: string; kit: Json }, direction: string | null): Promise<{ brief: Brief; productId: string | null }> {
   const { data, error } = await supabase
     .from("products")
-    .select("id, workspace_id, title, product_type, price, compare_at_price, currency, images, hero")
+    .select("id, workspace_id, title, product_type, price, compare_at_price, currency, images, hero, url")
     .eq("brand_id", brand.id)
     .eq("available", true)
     .limit(1000); // the API's cap per request: plenty to sample from, and "Browse all products" searches the rest

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/adapters/firecrawl", () => ({}));
 const { sample } = await import(".");
 
 const row = (i: number, type: string, discounted: boolean) => ({

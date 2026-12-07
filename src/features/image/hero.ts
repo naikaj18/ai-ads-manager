@@ -6,17 +6,31 @@ import type { Db } from "@/adapters/db/server";
 import type { Json } from "@/adapters/db/types";
 import { MODELS } from "@/adapters/llm";
 import { put } from "@/adapters/storage";
+import { galleryFormat, scrape } from "@/adapters/firecrawl";
 import type { ProductImage } from "@/core/catalog";
-import { cutout, fetchPhoto, isPackshot } from "./photo";
+import { cutout, fetchPhoto, isPackshot, isWhole } from "./photo";
 
 /** The product photo an ad is built on: cut out of a clean shot, or (no clean shot) shown whole as a card. */
 export interface Hero {
   src: string;
   kind: "cutout" | "card";
   path: string;
+  /** Every clean photo cuts the product off at its edge (apparel on a model, cropped at the thighs). */
+  bleed?: boolean;
 }
 
 const MAX_PHOTOS = 8;
+/** Narrower photos are listing thumbnails (stores without a product feed): too soft for an ad. */
+const SHARP_WIDTH = 1000;
+
+const fetchAll = async (srcs: string[]) =>
+  (await Promise.all(srcs.slice(0, MAX_PHOTOS).map(async (src) => ({ src, buf: await fetchPhoto(src) })))).flatMap(({ src, buf }) => (buf ? [{ src, buf }] : []));
+
+/** The full-size photos from the product's own page, when it still exists (a gone product's page shows other products). */
+async function gallery(url: string) {
+  const page = await scrape(url, [galleryFormat]).catch((e) => (console.error("product page failed", url, e), null));
+  return page?.metadata?.statusCode === 200 ? fetchAll((page.json?.images ?? []).filter((u) => URL.canParse(u))) : [];
+}
 
 /** Index of the best ad photo among `photos`, judged by a vision model: whole product, no text, no placeholder. */
 async function pickBest(photos: Buffer[]) {
@@ -47,18 +61,22 @@ async function pickBest(photos: Buffer[]) {
  * Looks at all of a product's photos (stores often put the clean shots last), prefers a white or transparent
  * packshot and cuts it out with its original pixels. Saved once per product and reused by every ad.
  */
-export async function findHero(supabase: Db, product: { id: string; workspace_id: string; images: Json }): Promise<Hero | null> {
-  const images = (product.images as ProductImage[]).slice(0, MAX_PHOTOS);
-  const fetched = await Promise.all(images.map(async (img) => ({ src: img.src, buf: await fetchPhoto(img.src) })));
-  const photos = fetched.flatMap(({ src, buf }) => (buf ? [{ src, buf }] : []));
+export async function findHero(supabase: Db, product: { id: string; workspace_id: string; images: Json; url: string | null }): Promise<Hero | null> {
+  let photos = await fetchAll((product.images as ProductImage[]).map((i) => i.src));
+  const widths = await Promise.all(photos.map(async (p) => (await sharp(p.buf).metadata()).width ?? 0));
+  if (product.url && Math.max(0, ...widths) < SHARP_WIDTH) {
+    const larger = await gallery(product.url);
+    if (larger.length) photos = larger;
+  }
   if (!photos.length) return null;
   const clean = (await Promise.all(photos.map(async (p) => ((await isPackshot(p.buf).catch(() => false)) ? p : null)))).filter((p) => p !== null);
-  const pool = clean.length ? clean : photos;
+  const whole = (await Promise.all(clean.map(async (p) => ((await isWhole(p.buf).catch(() => false)) ? p : null)))).filter((p) => p !== null);
+  const pool = whole.length ? whole : clean.length ? clean : photos;
   const best = pool[await pickBest(pool.map((p) => p.buf)).catch(() => 0)];
   const png = clean.length
     ? await sharp(await cutout(best.buf)).resize({ width: 1000, height: 1200, fit: "inside", withoutEnlargement: true }).png().toBuffer()
     : await sharp(best.buf).resize({ width: 900, withoutEnlargement: true }).png().toBuffer();
-  const hero: Hero = { src: best.src, kind: clean.length ? "cutout" : "card", path: `${product.workspace_id}/products/${product.id}/hero.png` };
+  const hero: Hero = { src: best.src, kind: clean.length ? "cutout" : "card", bleed: clean.length > 0 && !whole.length, path: `${product.workspace_id}/products/${product.id}/hero-${Date.now().toString(36)}.png` };
   await put(supabase, hero.path, png);
   await supabase.from("products").update({ hero: hero as unknown as Json }).eq("id", product.id);
   return hero;

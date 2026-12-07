@@ -4,6 +4,9 @@ import { same } from "@/core/same";
 
 /** Space between the last line of copy and the top of the product. */
 export const TEXT_GAP = 40;
+/** Blur of the scene behind a framed photo (atmosphere), and behind a model running off the bottom (a portrait's depth of field). */
+export const CARD_BLUR = 24;
+export const PORTRAIT_BLUR = 10;
 
 /** Where the ad runs. */
 export type Format = "interstitial" | "story" | "feed" | "landscape";
@@ -143,8 +146,11 @@ export interface Layers {
    * the box it was painted in. A store photo is both the backdrop (blurred) and the product card.
    */
   background: { prompt: string; path: string | null; color: string; grounded?: boolean; look?: Look };
-  /** 2 + 3. The store's own photo, cut out or shown as a card, and where it sits once placed. Null for a brand ad. */
-  product: { path: string; kind: "cutout" | "card"; scale: number; box?: Box } | null;
+  /**
+   * 2 + 3. The store's own photo, cut out or shown as a card, and where it sits once placed. Null for a brand ad.
+   * Bleed: the photo cuts the product off (a model cropped at the thighs), so it runs off the bottom of the ad.
+   */
+  product: { path: string; kind: "cutout" | "card"; scale: number; box?: Box; bleed?: boolean } | null;
   /** 4. The brand's own logo file; its name when there is none. */
   logo: { path: string | null; name: string };
   /** 5 + 6. Headline, description and button, drawn in code. */
@@ -186,7 +192,7 @@ export function priceTag({ price, compare_at_price: was, currency }: Price): Lay
 export function planLayers(
   kit: Partial<Kit>,
   copy: Copy,
-  product: (Price & { hero: { path: string; kind: "cutout" | "card" } | null }) | null,
+  product: (Price & { hero: { path: string; kind: "cutout" | "card"; bleed?: boolean } | null }) | null,
   logoPath: string | null,
   look: Look = "scene",
   format: Format = "interstitial",
@@ -197,7 +203,7 @@ export function planLayers(
     format,
     // A brand ad has no product photo to show.
     background: { prompt: copy.scene, path: null, color: c?.background ?? "#f8f7f4", look: look === "photo" && !product?.hero ? "scene" : look },
-    product: product?.hero ? { path: product.hero.path, kind: product.hero.kind, scale: 1 } : null,
+    product: product?.hero ? { path: product.hero.path, kind: product.hero.kind, scale: 1, bleed: product.hero.bleed } : null,
     logo: { path: logoPath, name: kit.name?.value ?? "" },
     copy: { headline: copy.headline, description: copy.description, cta: copy.cta },
     price: product ? priceTag(product) : null,
@@ -249,7 +255,7 @@ export function textBottom(copy: Layers["copy"], f: Frame = INTERSTITIAL) {
  */
 export function productBox(p: NonNullable<Layers["product"]>, size: { width: number; height: number }, copy: Layers["copy"], f: Frame = INTERSTITIAL) {
   const card = p.kind === "card";
-  const base = f.product.base - (card ? 20 : 0);
+  const base = p.bleed && !card ? f.h : f.product.base - (card ? 20 : 0);
   const room = base - (f.product.top ?? textBottom(copy, f) + TEXT_GAP);
   // Beside the copy, it never reaches into the copy's column.
   const left = f.layout === "side" ? f.margin + f.textW + TEXT_GAP : 0;

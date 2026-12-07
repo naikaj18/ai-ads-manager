@@ -32,6 +32,17 @@ describe("layout", () => {
           }
   });
 
+  it("runs a cut-off product off the bottom of the frame, below the copy, in every format; a framed photo never bleeds", () => {
+    for (const f of Object.values(FRAMES)) {
+      const box = productBox({ path: "p", kind: "cutout", scale: 1, bleed: true }, { width: 800, height: 1000 }, copy, f);
+      expect(box.top + box.height).toBe(f.h);
+      if (f.layout === "side") expect(box.left).toBeGreaterThan(f.margin + f.textW);
+      else expect(box.top).toBeGreaterThan(textBottom(copy, f));
+      const card = productBox({ path: "p", kind: "card", scale: 1, bleed: true }, { width: 800, height: 1000 }, copy, f);
+      expect(card.top + card.height).toBe(f.product.base - 20);
+    }
+  });
+
   it("keeps a story's copy and button out of the app's top and bottom UI", () => {
     expect(FRAMES.story.logo.top).toBeGreaterThanOrEqual(250);
     expect(FRAMES.story.cta.top + 80 + 26 + FRAMES.story.cta.h).toBeLessThanOrEqual(FRAMES.story.h - 340);
