@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CANVAS, fitsScene, headlineSize, priceTag, productBox, textBottom, tidyHeadline, type Layers } from "./layers";
+import { CANVAS, fitsScene, headlineSize, planLayers, priceTag, productBox, textBottom, tidyHeadline, type Layers } from "./layers";
 
 describe("priceTag", () => {
   it("shows the was-price only for a real discount", () => {
@@ -47,6 +47,17 @@ describe("fitsScene", () => {
   it("always fits a scene painted without the product", () => {
     const loose = { ...painted, background: { ...painted.background, grounded: false } };
     expect(fitsScene({ ...loose, product: { ...product, scale: 1.2 } }, loose)).toBe(true);
+  });
+});
+
+describe("planLayers", () => {
+  const copy = { headline: "Get a grip.", description: "", cta: "Shop", scene: "A desk" };
+  const product = { price: 10, compare_at_price: null, currency: "USD", hero: { path: "p", kind: "cutout" as const } };
+
+  it("keeps the chosen look, but a brand ad has no store photo to show", () => {
+    expect(planLayers({}, copy, product, null, "photo").background.look).toBe("photo");
+    expect(planLayers({}, copy, null, null, "photo").background.look).toBe("scene");
+    expect(planLayers({}, copy, null, null, "plain").background.look).toBe("plain");
   });
 });
 

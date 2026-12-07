@@ -2,7 +2,9 @@
 import { ArrowUpRight, Download } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { LookPicker } from "@/components/look-picker";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import type { Look } from "@/features/composer/layers";
 import { refineAd, setApproved } from "./actions";
 import { busy, type AdView, type VersionView } from "./types";
 
@@ -51,10 +53,12 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
     const changed = Object.fromEntries(Object.entries(copy).filter(([k, val]) => val && val !== latest.copy[k as keyof typeof copy]));
     const price = text("price") ? { now: text("price"), was: text("was") || null } : null;
     const repriced = JSON.stringify(price) !== JSON.stringify(latest.price);
-    if (!feedback && !Object.keys(changed).length && !repriced) return setError("Change the copy or price, pick a chip or write what to change.");
+    const look = text("look") as Look;
+    const relook = look !== latest.look;
+    if (!feedback && !Object.keys(changed).length && !repriced && !relook) return setError("Change the copy, price or background, pick a chip or write what to change.");
     start(async () => {
       try {
-        await refineAd(ad.id, { feedback, copy: changed, ...(repriced && { price }) });
+        await refineAd(ad.id, { feedback, copy: changed, ...(repriced && { price }), ...(relook && { look }) });
         setChips([]);
         setError(null);
       } catch {
@@ -165,6 +169,10 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
                 <input name="was" defaultValue={latest?.price?.was ?? ""} disabled={working} maxLength={16} className={field} />
               </label>
             </div>
+            <div className="space-y-1 text-sm">
+              Background
+              <LookPicker name="look" defaultValue={latest?.look} disabled={working} />
+            </div>
             <label className="block space-y-1 text-sm">
               Additional feedback
               <textarea name="feedback" rows={3} disabled={working} placeholder="e.g. make the background more premium with softer lighting" className={field} />
@@ -178,7 +186,7 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
                 {latest.approved ? "Unapprove this version" : "✓ Approve this version"}
               </button>
             )}
-            <p className="text-xs text-subtle">Copy, price and size changes are ready in seconds. A new background takes about 20 seconds.</p>
+            <p className="text-xs text-subtle">Copy and price changes, a brand-color or store-photo background are ready in seconds. A new AI scene takes about 30.</p>
           </form>
         </div>
       </DialogContent>

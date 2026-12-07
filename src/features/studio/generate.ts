@@ -6,9 +6,10 @@ import type { Db } from "@/adapters/db/server";
 import type { Json } from "@/adapters/db/types";
 import { safeFetch } from "@/adapters/safe-fetch";
 import { get, put } from "@/adapters/storage";
+import type { ProductImage } from "@/core/catalog";
 import type { Kit } from "@/core/kit";
 import type { Angle, Brief } from "@/features/brief";
-import { fitsScene, planLayers, productBox, type Layers } from "@/features/composer/layers";
+import { fitsScene, LOOKS, planLayers, productBox, type Layers, type Look } from "@/features/composer/layers";
 import { render } from "@/features/composer/render";
 import { aroundPrompt, backgroundPrompt, paintAround, paintBackground, plainBackground } from "@/features/image/background";
 import { critique } from "@/features/image/critic";
@@ -60,21 +61,31 @@ async function settle(supabase: Db, campaignId: string) {
 }
 
 /**
- * Layer 1. A cut-out product gets a scene painted around it at its final place, so surface, shadow and light are
- * made for it. A card or a brand ad gets a scene painted from the brief. Brand-color gradient if the models fail.
+ * Layer 1, by the chosen look. The store photo as it is. An AI scene: a cut-out product gets it painted around it at
+ * its final place, so surface, shadow and light are made for it; a card or a brand ad gets one painted from the
+ * brief. The brand-color gradient when chosen, or when the models fail.
  */
-async function paintScene(supabase: Db, l: Layers, feedback: string[]) {
-  if (l.product?.kind === "cutout") {
+async function paintScene(supabase: Db, chosen: Layers, feedback: string[], photo: string | null) {
+  // A brand ad has no store photo: it gets a scene.
+  const look = chosen.background.look === "photo" && !photo ? "scene" : (chosen.background.look ?? "scene");
+  const l = { ...chosen, background: { ...chosen.background, look } };
+  const loose = { ...l, background: { ...l.background, grounded: false }, product: l.product && { ...l.product, box: undefined } };
+  if (look === "photo" && photo) {
+    const res = await safeFetch(photo, {}, 10_000);
+    if (!res.ok) throw new Error(`product photo: HTTP ${res.status}`);
+    return { background: Buffer.from(await res.arrayBuffer()), ai: false, layers: loose };
+  }
+  if (look === "scene" && l.product?.kind === "cutout") {
     const product = await get(supabase, l.product.path);
     const { width = 1, height = 1 } = await sharp(product).metadata();
     const box = productBox(l.product, { width, height }, l.copy);
     const painted = await paintAround(product, box, aroundPrompt(l.background.prompt, feedback)).catch((e) => console.error("scene around the product failed, using plain", e));
-    if (painted) return { painted, layers: { ...l, background: { ...l.background, grounded: true }, product: { ...l.product, box } } };
-  } else {
+    if (painted) return { background: painted, ai: true, layers: { ...l, background: { ...l.background, grounded: true }, product: { ...l.product, box } } };
+  } else if (look === "scene") {
     const painted = await paintBackground(backgroundPrompt(l.background.prompt, l.product?.kind ?? "none", feedback)).catch((e) => console.error("background failed, using plain", e));
-    if (painted) return { painted, layers: l };
+    if (painted) return { background: painted, ai: true, layers: l };
   }
-  return { painted: null, layers: { ...l, background: { ...l.background, grounded: false }, product: l.product && { ...l.product, box: undefined } } };
+  return { background: await plainBackground(l.background.color), ai: false, layers: loose };
 }
 
 /** Layer 1 is painted, then every layer is drawn on top. */
@@ -84,24 +95,25 @@ async function paintVariant(supabase: Db, id: string) {
     .from("variants")
     .update({ status: "generating" })
     .eq("id", id)
-    .select("id, workspace_id, ad_id, layers, ads!inner(campaign_id, products(hero))")
+    .select("id, workspace_id, ad_id, layers, ads!inner(campaign_id, products(hero, images))")
     .single();
   if (error) return console.error("variant vanished", id, error.message);
   try {
-    const { painted, layers: l } = await paintScene(supabase, v.layers as unknown as Layers, await feedbackFor(supabase, v.ad_id));
-    const background = painted ?? (await plainBackground(l.background.color));
+    const hero = v.ads.products?.hero as Hero | null;
+    const photo = hero?.src ?? (v.ads.products?.images as ProductImage[] | undefined)?.[0]?.src ?? null;
+    const { background: painted, ai, layers: l } = await paintScene(supabase, v.layers as unknown as Layers, await feedbackFor(supabase, v.ad_id), photo);
     const base = `${v.workspace_id}/${id}`;
-    // Kept only to redraw later versions: a JPEG is a tenth of the PNG's size.
+    // Kept to redraw later versions: a JPEG is a tenth of the PNG's size (a transparent store photo goes on white).
+    const background = await sharp(painted).flatten({ background: "#ffffff" }).jpeg({ quality: 92 }).toBuffer();
     const layers: Layers = { ...l, background: { ...l.background, path: `${base}/background.jpg` } };
-    await put(supabase, layers.background.path!, await sharp(background).jpeg({ quality: 92 }).toBuffer());
+    await put(supabase, layers.background.path!, background);
     const png = await draw(supabase, layers, background, `${base}/ad.png`);
-    const style = painted ? "scene" : "plain";
+    const style = ai ? "scene" : "plain";
     await supabase
       .from("variants")
       .update({ status: "ready", style, layers: asJson(layers), background_path: layers.background.path, png_path: `${base}/ad.png`, error: null })
       .eq("id", id);
-    await track(supabase, "variant_ready", { variantId: id, ms: Date.now() - started, style, product: l.product?.kind ?? "none", grounded: !!l.background.grounded });
-    const hero = v.ads.products?.hero as Hero | null;
+    await track(supabase, "variant_ready", { variantId: id, ms: Date.now() - started, style, look: l.background.look ?? "scene", grounded: !!l.background.grounded });
     const reference = hero ? await safeFetch(hero.src, {}, 10_000).then(async (r) => Buffer.from(await r.arrayBuffer())).catch(() => null) : null;
     const review = await critique(png, reference).catch((e) => console.error("critic failed", id, e));
     if (review) await supabase.from("variants").update({ critic: review }).eq("id", id);
@@ -118,7 +130,7 @@ async function paintVariant(supabase: Db, id: string) {
 const paintLater = (supabase: Db, ids: string[]) => after(() => Promise.allSettled(ids.map((id) => paintVariant(supabase, id))));
 
 /** "Create my three ads": one ad per approved angle, all built on the chosen product's real photo. */
-export async function createAds(supabase: Db, campaignId: string) {
+export async function createAds(supabase: Db, campaignId: string, look: Look = "scene") {
   const { data: c, error } = await supabase
     .from("campaigns")
     .select("id, workspace_id, brand_id, status, brief, brands!inner(kit), products(id, workspace_id, title, images, hero, price, compare_at_price, currency)")
@@ -143,7 +155,7 @@ export async function createAds(supabase: Db, campaignId: string) {
     .insert(
       ads.map((ad) => ({
         ad_id: ad.id,
-        layers: asJson(planLayers(kit, ad.angle as unknown as Angle, p ? { ...p, hero } : null, logo)),
+        layers: asJson(planLayers(kit, ad.angle as unknown as Angle, p ? { ...p, hero } : null, logo, look)),
         change_summary: "First version",
       })),
     )
@@ -193,6 +205,7 @@ export interface Refinement {
   copy?: Partial<Layers["copy"]>;
   /** Typed by the marketer, applied as is; null hides the tag. */
   price?: Layers["price"];
+  look?: Look;
 }
 
 /**
@@ -200,21 +213,27 @@ export interface Refinement {
  * rewrites copy, background brief and product size; only a changed look, a resized product or copy that would run
  * into a product the scene was painted around paints a new background.
  */
-export async function refine(supabase: Db, adId: string, { feedback, copy = {}, price }: Refinement) {
+export async function refine(supabase: Db, adId: string, { feedback, copy = {}, price, look }: Refinement) {
   const parent = await newest(supabase, adId, true);
   const edited = (Object.keys(copy) as (keyof Layers["copy"])[]).filter((k) => copy[k] && copy[k] !== parent.layers.copy[k]);
   const repriced = price !== undefined && JSON.stringify(price) !== JSON.stringify(parent.layers.price);
+  const relook = look !== undefined && look !== (parent.layers.background.look ?? "scene");
   let layers: Layers = {
     ...parent.layers,
     copy: { ...parent.layers.copy, ...Object.fromEntries(edited.map((k) => [k, copy[k]])) },
     locked: { ...parent.layers.locked, ...Object.fromEntries(edited.map((k) => [k, true])) },
     price: repriced ? price! : parent.layers.price,
+    background: relook ? { ...parent.layers.background, look } : parent.layers.background,
   };
-  const typed = [...edited.map((k) => `Your ${k === "cta" ? "button text" : k}`), ...(repriced ? [price ? "Your price" : "Price tag hidden"] : [])];
+  const typed = [
+    ...edited.map((k) => `Your ${k === "cta" ? "button text" : k}`),
+    ...(repriced ? [price ? "Your price" : "Price tag hidden"] : []),
+    ...(relook ? [`Background: ${LOOKS[look!]}`] : []),
+  ];
   if (!feedback) {
     if (!typed.length) return;
-    await (fitsScene(layers, parent.layers) ? redraw : repaint)(supabase, parent, layers, typed.join("\n"));
-    return track(supabase, "copy_edited", { adId, fields: [...edited, ...(repriced ? ["price"] : [])] });
+    await (!relook && fitsScene(layers, parent.layers) ? redraw : repaint)(supabase, parent, layers, typed.join("\n"));
+    return track(supabase, "copy_edited", { adId, fields: [...edited, ...(repriced ? ["price"] : []), ...(relook ? ["look"] : [])] });
   }
   await supabase.from("feedback").insert({ variant_id: parent.id, text: feedback });
   const r = await revise(layers, await feedbackFor(supabase, adId), parent.kit.voice?.value ?? null);
@@ -227,7 +246,7 @@ export async function refine(supabase: Db, adId: string, { feedback, copy = {}, 
   };
   const summary = [...typed, ...r.changes].join("\n");
   await track(supabase, "refined", { adId, feedback: feedback.slice(0, 200), repaint: r.repaint });
-  await (!r.repaint && parent.style === "scene" && fitsScene(layers, parent.layers) ? redraw : repaint)(supabase, parent, layers, summary);
+  await (!r.repaint && !relook && parent.style === "scene" && fitsScene(layers, parent.layers) ? redraw : repaint)(supabase, parent, layers, summary);
 }
 
 /** A failed version tries again as it was. */

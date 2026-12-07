@@ -22,6 +22,16 @@ export function agentTools(supabase: Db, campaign: Campaign) {
         return "New version started.";
       },
     }),
+    setBackground: tool({
+      description:
+        "Switch an ad's background: an AI scene painted around the product, the brand's color, or the store's own product photo. Brand color and store photo are ready in seconds, a scene in about 30.",
+      inputSchema: z.object({ adId: z.string().uuid(), look: z.enum(["scene", "plain", "photo"]) }),
+      execute: async ({ adId, look }) => {
+        await ownAd(supabase, campaign.id, adId);
+        await refine(supabase, adId, { look });
+        return "New version started.";
+      },
+    }),
     editCopy: tool({
       description: "Set an ad's words exactly as the marketer dictated them. Ready in a second, no new image.",
       inputSchema: z.object({
@@ -48,6 +58,7 @@ How you work:
 - The marketer reacts, you do the work. Keep replies to 1-3 short sentences: the ads on the canvas show the details.
 - Feedback about an ad's look, mood, copy or product size: reviseAd. Feedback for "all" or "them": call reviseAd for each ad.
 - Exact words the marketer dictates: editCopy.
+- No background, a plain or brand-color background, the original product photo, or back to a scene: setBackground.
 - When unsure which ad they mean, ask in one sentence.
 
 Rules:

@@ -2,6 +2,7 @@ import "server-only";
 import { Resvg } from "@resvg/resvg-js";
 import satori from "satori";
 import sharp, { type OverlayOptions } from "sharp";
+import { plainBackground } from "@/features/image/background";
 import { loadFont } from "./fonts";
 import { CANVAS, CTA_TOP, headlineSize, MARGIN, productBox, TEXT_TOP, textBottom, type Box, type Layers } from "./layers";
 
@@ -86,9 +87,14 @@ const scrim = (dark: boolean, bottom: number) => {
  * from the actual background pixels behind them.
  */
 export async function render(l: Layers, a: { background: Buffer; product: Buffer | null; logo: Buffer | null }): Promise<Buffer> {
-  const cover = sharp(a.background).resize(CANVAS.w, CANVAS.h, { fit: "cover" });
+  // The store-photo look: the photo is the card. A lifestyle photo, blurred, is its own backdrop; a packshot sits on the brand color.
+  const photo = l.background.look === "photo";
+  const kind = photo ? "card" : l.product?.kind;
+  const productImage = photo ? a.background : a.product;
+  const backdrop = photo && l.product?.kind === "cutout" ? await plainBackground(l.background.color) : a.background;
+  const cover = sharp(backdrop).resize(CANVAS.w, CANVAS.h, { fit: "cover" });
   // A framed photo brings its own backdrop: blurred, the scene becomes atmosphere instead of a second photo competing with it.
-  const bg = await (l.product?.kind === "card" ? cover.blur(24) : cover).png().toBuffer();
+  const bg = await (kind === "card" ? cover.blur(24) : cover).png().toBuffer();
   const bottom = textBottom(l.copy);
   const behind = await lums(bg, { left: MARGIN, top: TEXT_TOP - 20, width: CANVAS.w - 2 * MARGIN, height: bottom - TEXT_TOP + 40 });
   const mean = behind.reduce((sum, v) => sum + v, 0) / behind.length;
@@ -96,13 +102,13 @@ export async function render(l: Layers, a: { background: Buffer; product: Buffer
   const lost = behind.filter((v) => contrast(v, light ? 1 : 0) < MIN_CONTRAST).length / behind.length;
   const out: OverlayOptions[] = lost > MAX_LOST ? [{ input: scrim(light, bottom) }] : [];
 
-  if (l.product && a.product) {
-    const { width = 1, height = 1 } = await sharp(a.product).metadata();
-    const box = l.product.box ?? productBox(l.product, { width, height }, l.copy);
-    const img = await sharp(a.product).resize(box.width, box.height).png().toBuffer();
+  if (l.product && kind && productImage) {
+    const { width = 1, height = 1 } = await sharp(productImage).metadata();
+    const box = l.product.box ?? productBox({ ...l.product, kind }, { width, height }, l.copy);
+    const img = await sharp(productImage).resize(box.width, box.height).png().toBuffer();
     // A grounded scene already has the product's real shadow.
-    if (!l.background.grounded) out.push({ input: shadow(l.product.kind, box) });
-    out.push({ input: l.product.kind === "card" ? await rounded(img, box.width, box.height) : img, left: box.left, top: box.top });
+    if (!l.background.grounded) out.push({ input: shadow(kind, box) });
+    out.push({ input: kind === "card" ? await rounded(img, box.width, box.height) : img, left: box.left, top: box.top });
   }
 
   const logo = a.logo && (await sharp(a.logo).resize({ height: LOGO_H, width: 380, fit: "inside" }).png().toBuffer());

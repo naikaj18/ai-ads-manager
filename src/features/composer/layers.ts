@@ -10,6 +10,10 @@ export const CTA_TOP = 1580;
 /** Space between the last line of copy and the top of the product. */
 export const TEXT_GAP = 40;
 
+/** How layer 1 is made: painted by AI around the product, the brand's color, or the store's own photo. */
+export type Look = "scene" | "plain" | "photo";
+export const LOOKS: Record<Look, string> = { scene: "AI scene", plain: "Brand color", photo: "Store photo" };
+
 export interface Box {
   left: number;
   top: number;
@@ -23,10 +27,11 @@ export interface Box {
  */
 export interface Layers {
   /**
-   * 1. AI scene. The prompt is kept so feedback can revise it. Grounded: painted around the product, so the scene
-   * carries its shadow and light, and the product must stay in the box it was painted in.
+   * 1. The look the marketer chose (an AI scene when missing). A scene's prompt is kept so feedback can revise it.
+   * Grounded: painted around the product, so the scene carries its shadow and light, and the product must stay in
+   * the box it was painted in. A store photo is both the backdrop (blurred) and the product card.
    */
-  background: { prompt: string; path: string | null; color: string; grounded?: boolean };
+  background: { prompt: string; path: string | null; color: string; grounded?: boolean; look?: Look };
   /** 2 + 3. The store's own photo, cut out or shown as a card, and where it sits once placed. Null for a brand ad. */
   product: { path: string; kind: "cutout" | "card"; scale: number; box?: Box } | null;
   /** 4. The brand's own logo file; its name when there is none. */
@@ -67,11 +72,13 @@ export function planLayers(
   copy: Copy,
   product: (Price & { hero: { path: string; kind: "cutout" | "card" } | null }) | null,
   logoPath: string | null,
+  look: Look = "scene",
 ): Layers {
   const c = kit.colors?.value;
   const cta = c?.primary ?? c?.accent ?? "#191919";
   return {
-    background: { prompt: copy.scene, path: null, color: c?.background ?? "#f8f7f4" },
+    // A brand ad has no product photo to show.
+    background: { prompt: copy.scene, path: null, color: c?.background ?? "#f8f7f4", look: look === "photo" && !product?.hero ? "scene" : look },
     product: product?.hero ? { path: product.hero.path, kind: product.hero.kind, scale: 1 } : null,
     logo: { path: logoPath, name: kit.name?.value ?? "" },
     copy: { headline: copy.headline, description: copy.description, cta: copy.cta },

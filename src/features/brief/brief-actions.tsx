@@ -1,12 +1,15 @@
 "use client";
 import { ArrowUpRight } from "lucide-react";
 import { useState, useTransition } from "react";
+import { LookPicker } from "@/components/look-picker";
+import type { Look } from "@/features/composer/layers";
 import { adjustDirection, approveBrief } from "./actions";
 
 export function BriefActions({ campaignId }: { campaignId: string }) {
   const [adjusting, setAdjusting] = useState(false);
   const [direction, setDirection] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [look, setLook] = useState<Look>("scene");
   const [rewriting, startRewrite] = useTransition();
   const [creating, startCreate] = useTransition();
   const busy = rewriting || creating;
@@ -25,6 +28,14 @@ export function BriefActions({ campaignId }: { campaignId: string }) {
 
   return (
     <div className="space-y-4 border-t border-line pt-8">
+      <section className="space-y-3">
+        <h2 className="text-sm font-medium">
+          <span className="text-subtle">03 /</span> Background
+        </h2>
+        <div className="max-w-xl">
+          <LookPicker onChange={setLook} disabled={busy} />
+        </div>
+      </section>
       {adjusting && (
         <div className="space-y-3">
           <textarea
@@ -47,7 +58,7 @@ export function BriefActions({ campaignId }: { campaignId: string }) {
         </button>
         <button
           disabled={busy}
-          onClick={() => startCreate(() => approveBrief(campaignId))}
+          onClick={() => startCreate(() => approveBrief(campaignId, look))}
           className="flex items-center gap-2 rounded-full bg-signal px-6 py-3 font-medium text-white hover:bg-signal/90 disabled:opacity-60"
         >
           {creating ? "Starting your campaign…" : "Create my three ads"} <ArrowUpRight className="size-4" aria-hidden />
