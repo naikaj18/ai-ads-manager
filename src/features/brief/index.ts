@@ -35,7 +35,7 @@ const Plan = z.object({
     .describe(
       "Exactly 3 different reasons to buy the first product, e.g. a functional benefit, personal style or identity, an everyday moment. Talk about its product type and benefit, never its name, color or pattern, so each also fits other products of that type.",
     ),
-  note: z.string().describe("One or two sentences to the marketer, first person, on why these three angles. Don't name a product."),
+  note: z.string().describe("One or two sentences to the marketer, first person, on why these three angles. Don't name a product or remark on how many products there are."),
 });
 
 export interface Brief {
@@ -70,7 +70,7 @@ export function sample<T extends Row>(rows: T[], n = 40) {
   return out;
 }
 
-async function plan(kit: Partial<Kit>, direction: string | null, usable: Row[]) {
+async function plan(kit: Partial<Kit>, direction: string | null, usable: Row[], chosen = false) {
   const { output } = await generateText({
     model: MODELS.smart,
     instructions: [
@@ -85,7 +85,7 @@ async function plan(kit: Partial<Kit>, direction: string | null, usable: Row[]) 
       `- facts the brand states: ${clean(kit.proof?.value?.replaceAll("\n", "; "), 300) || "none"}`,
       `- brand colors: ${Object.entries(kit.colors?.value ?? {}).flatMap(([k, v]) => (v ? [`${k} ${v}`] : [])).join(", ") || "unknown"}`,
       direction ? `The marketer's direction for this campaign: ${clean(direction, 1000)}` : "",
-      usable.length ? "Products (id | title | price | type):" : "The store has no product photos: plan brand ads (return no product ids).",
+      usable.length ? `${chosen ? "The product the marketer already chose from the catalog (return its id only)" : "Products"} (id | title | price | type):` : "The store has no product photos: plan brand ads (return no product ids).",
       ...usable.map(productLine),
     ].join("\n"),
     output: Output.object({ schema: Plan }),
@@ -105,7 +105,7 @@ export function withSeason(direction: string | null, moment: Brief["moment"]) {
 }
 
 /** Three new angles for a hero the marketer picked from another product type: the old ones were written for a different product. */
-export const anglesFor = (kit: Json, direction: string | null, hero: Row | null) => plan(kit as Partial<Kit>, direction, hero ? [hero] : []);
+export const anglesFor = (kit: Json, direction: string | null, hero: Row | null) => plan(kit as Partial<Kit>, direction, hero ? [hero] : [], true);
 
 /**
  * The creative brief: the agent recommends a hero product and three reasons to buy, before any image is made.

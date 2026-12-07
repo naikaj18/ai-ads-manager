@@ -14,11 +14,12 @@ export function LiveRefresh({ table, filter }: { table: "brands" | "variants"; f
     let poll: ReturnType<typeof setInterval> | undefined;
     const fallback = (reason: unknown) => {
       if (done || poll) return;
-      console.error("Live updates unavailable, polling instead:", reason);
+      console.warn("Live updates unavailable, polling instead:", reason);
       poll = setInterval(() => router.refresh(), POLL_MS);
     };
     const channel = supabase
-      .channel(`${table}:${filter ?? "all"}`)
+      // Its own topic per mount: React mounts twice in dev, and a shared topic hands the second mount a channel being closed.
+      .channel(`${table}:${filter ?? "all"}:${crypto.randomUUID()}`)
       .on("postgres_changes", { event: "*", schema: "public", table, filter }, () => router.refresh())
       // A rejected postgres_changes subscription arrives as a system message, not as a subscribe status.
       .on("system", {}, (msg: { status?: string; message?: string }) => msg.status === "error" && fallback(msg.message));

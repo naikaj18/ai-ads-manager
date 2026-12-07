@@ -124,14 +124,22 @@ function brandFonts(b?: Branding) {
 }
 
 /** The model is asked for a few short items; a longer list or line is cut here, not trusted. */
-const lines = (items: string[] | undefined, n: number) => (items?.length ? items.slice(0, n).map((s) => s.trim().slice(0, 60)).join("\n") : null);
+/** Up to n items, one per line, each cut at a word so no fact ends mid-word. */
+const lines = (items: string[] | undefined, n: number) => (items?.length ? items.slice(0, n).map((s) => (s = s.trim()).length > 80 ? s.slice(0, 81).replace(/\s+\S*$/, "") : s).join("\n") : null);
+
+/** The scraper sometimes names a brand by its handle ("thenorthface-us"): then the page title's last part ("… | The North Face") reads better. */
+function brandName(raw: Raw) {
+  const named = raw.page?.branding?.brandName ?? raw.shopify?.meta.name;
+  const titled = raw.page?.metadata?.title?.split(/\s[|–—-]\s/).pop()?.trim();
+  return named && !/^[a-z0-9-]+$/.test(named) ? named : titled || named;
+}
 
 function buildKit(raw: Raw, p: Profile | null, logo: string | null, fonts: Field<Fonts>): Kit {
   const b = raw.page?.branding;
   const hex = (c?: string) => (c && /^#[0-9a-f]{3,8}$/i.test(c) ? c : null);
   const primary = hex(b?.colors?.primary);
   return {
-    name: field(b?.brandName ?? raw.shopify?.meta.name ?? raw.page?.metadata?.title, "scraped"),
+    name: field(brandName(raw), "scraped"),
     logo: field(logo, "scraped"),
     colors: field(
       primary ? {
@@ -207,7 +215,7 @@ export async function research(db: SupabaseClient<Database>, brand: BrandRow) {
     }
     await step(3);
     const profile = await extractProfile({
-      name: raw.page?.branding?.brandName ?? raw.shopify?.meta.name,
+      name: brandName(raw),
       description: raw.shopify?.meta.description ?? raw.page?.metadata?.description,
       markdown: raw.page?.markdown,
       products: raw.products.map((p) => p.title),
