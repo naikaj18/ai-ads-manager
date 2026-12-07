@@ -5,7 +5,6 @@ import type { Db } from "@/adapters/db/server";
 import type { Json } from "@/adapters/db/types";
 import { MODELS } from "@/adapters/llm";
 import type { Kit } from "@/core/kit";
-import { GRADE_NAMES } from "@/features/composer/grade";
 import { priceTag, tidyHeadline } from "@/features/composer/layers";
 import { findHero, type Hero } from "@/features/image/hero";
 
@@ -18,12 +17,7 @@ export const Angle = z.object({
   scene: z
     .string()
     .describe(
-      "At most 400 characters: the photo the product is placed in, as a photographer's shot in three parts. 'Rests on:' only the surface or fixture in the foreground where someone would actually keep this product as its store photo shows it, never naming the product (for boots a porch step or a boot bench, for a mug a café table, for a jacket or a shirt a bed or a table it lies flat on, never the floor), never where it wouldn't be (a road, a puddle, mid-air), never draped, folded or worn. 'Behind, out of focus:' the setting that tells this reason to buy, a few props, touches of the brand's colors. 'Light:' its direction, quality and time of day, suiting the grade. Each angle a different setting. No products, people, hands or text.",
-    ),
-  grade: z
-    .enum(GRADE_NAMES)
-    .describe(
-      "The photo's color grade, for this angle's mood: natural (true color, everyday), golden (warm golden hour, cozy), teal (teal-and-orange, cinematic and bold), moody (dark and dramatic, premium), airy (bright, light and soft).",
+      "At most 350 characters. The photo the product is placed in: a specific setting that tells this reason to buy (e.g. a rain-wet stone step at dusk for a waterproof boot), its surface, light, colors, a few props and mood. Each angle a different setting. No products, people, hands or text.",
     ),
   audience: z.string().describe("Who this ad speaks to, one sentence."),
   hypothesis: z.string().describe("Why this should make them buy, one sentence."),

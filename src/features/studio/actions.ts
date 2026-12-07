@@ -5,7 +5,6 @@ import { track } from "@/adapters/db/events";
 import { db, saved } from "@/adapters/db/server";
 import { guard } from "@/adapters/guard";
 import { signedUrls } from "@/adapters/storage";
-import { GRADE_NAMES } from "@/features/composer/grade";
 import { MAX_BLUR, type Layers } from "@/features/composer/layers";
 import { drawnOf, refine, retry } from "./generate";
 
@@ -37,7 +36,6 @@ const Refinement = z.object({
   blur: z.number().int().min(0).max(MAX_BLUR).optional(),
   /** Empty removes the badge. */
   offer: z.string().trim().max(32).optional(),
-  grade: z.enum(GRADE_NAMES).optional(),
 });
 
 export async function refineAd(adId: string, input: z.infer<typeof Refinement>) {
@@ -69,10 +67,10 @@ export async function layoutOf(variantId: string) {
     if (!v?.background_path) throw new Error("This version isn't ready.");
     const l = v.layers as unknown as Layers;
     const [urls, drawn] = await Promise.all([
-      signedUrls(supabase, [v.background_path, ...(l.product ? [l.product.lit ?? l.product.path] : []), ...(l.logo.path ? [l.logo.path] : [])]),
+      signedUrls(supabase, [v.background_path, ...(l.product ? [l.product.path] : []), ...(l.logo.path ? [l.logo.path] : [])]),
       drawnOf(supabase, l, v.background_path),
     ]);
-    return { layers: { ...l, drawn }, background: urls.get(v.background_path)!, product: l.product ? (urls.get(l.product.lit ?? l.product.path) ?? null) : null, logo: l.logo.path ? (urls.get(l.logo.path) ?? null) : null };
+    return { layers: { ...l, drawn }, background: urls.get(v.background_path)!, product: l.product ? (urls.get(l.product.path) ?? null) : null, logo: l.logo.path ? (urls.get(l.logo.path) ?? null) : null };
   });
 }
 

@@ -6,7 +6,6 @@ import { OptionPicker } from "@/components/option-picker";
 import { failure, lost } from "@/core/errors";
 import { same } from "@/core/same";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { GRADES, type Grade } from "@/features/composer/grade";
 import { FRAMES, LOOKS, type Format, type Look } from "@/features/composer/layers";
 import { refineAd, setApproved } from "./actions";
 import { LayoutEditor } from "./layout-editor";
@@ -64,14 +63,10 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
     const reformat = format !== latest.format;
     const offer = text("offer");
     const reoffered = offer !== (latest.copy.offer ?? "");
-    const grade = (text("grade") || latest.grade) as Grade;
-    const regrade = grade !== latest.grade;
-    if (!feedback && !Object.keys(changed).length && !repriced && !relook && !reformat && !reoffered && !regrade)
-      return setError("Change the copy, price, offer, background, color grade or format, or write what to change.");
+    if (!feedback && !Object.keys(changed).length && !repriced && !relook && !reformat && !reoffered)
+      return setError("Change the copy, price, offer, background or format, or write what to change.");
     start(async () => {
-      const error = failure(
-        await refineAd(ad.id, { feedback, copy: changed, ...(repriced && { price }), ...(relook && { look }), ...(reformat && { format }), ...(reoffered && { offer }), ...(regrade && { grade }) }).catch(lost),
-      );
+      const error = failure(await refineAd(ad.id, { feedback, copy: changed, ...(repriced && { price }), ...(relook && { look }), ...(reformat && { format }), ...(reoffered && { offer }) }).catch(lost));
       setError(error);
       if (!error) setChips([]);
     });
@@ -203,12 +198,6 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
               Background
               <OptionPicker label="Background" options={LOOKS} name="look" defaultValue={latest?.look ?? "scene"} disabled={working} />
             </div>
-            {latest?.look === "scene" && (
-              <div className="space-y-1 text-sm">
-                Color grade
-                <OptionPicker label="Color grade" options={GRADES} name="grade" defaultValue={latest.grade} disabled={working} />
-              </div>
-            )}
             <div className="space-y-1 text-sm">
               Format
               <OptionPicker label="Format" options={FRAMES} name="format" defaultValue={latest?.format ?? "interstitial"} disabled={working} />
@@ -226,7 +215,7 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
                 {latest.approved ? "Unapprove this version" : "✓ Approve this version"}
               </button>
             )}
-            <p className="text-xs text-subtle">Copy and price changes, a color grade, a brand-color or store-photo background are ready in seconds. A new AI scene or format takes about 30.</p>
+            <p className="text-xs text-subtle">Copy and price changes, a brand-color or store-photo background are ready in seconds. A new AI scene or format takes about 30.</p>
           </form>
         </div>
       </DialogContent>

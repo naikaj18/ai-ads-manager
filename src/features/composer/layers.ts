@@ -1,7 +1,6 @@
 import { readableOn } from "@/core/color";
 import type { Kit } from "@/core/kit";
 import { same } from "@/core/same";
-import type { Grade } from "./grade";
 
 /** Space between the last line of copy and the top of the product. */
 export const TEXT_GAP = 40;
@@ -151,16 +150,14 @@ export interface Layers {
   /**
    * 1. The look the marketer chose (an AI scene when missing). A scene's prompt is kept so feedback can revise it.
    * Grounded: painted around the product, so the scene carries its shadow and light, and the product must stay in
-   * the box it was painted in. A store photo is both the backdrop (blurred) and the product card. An AI scene's color
-   * grade is applied in code (none on versions made before grades).
+   * the box it was painted in. A store photo is both the backdrop (blurred) and the product card.
    */
-  background: { prompt: string; path: string | null; color: string; grounded?: boolean; look?: Look; blur?: number; grade?: Grade };
+  background: { prompt: string; path: string | null; color: string; grounded?: boolean; look?: Look; blur?: number };
   /**
    * 2 + 3. The store's own photo, cut out or shown as a card, and where it sits once placed. Null for a brand ad.
    * Bleed: the photo cuts the product off (a model cropped at the thighs), so it runs off the bottom of the ad.
-   * Lit: the store photo under the scene's light, sized to the box it was painted in.
    */
-  product: { path: string; kind: "cutout" | "card"; scale: number; box?: Box; bleed?: boolean; lit?: string } | null;
+  product: { path: string; kind: "cutout" | "card"; scale: number; box?: Box; bleed?: boolean } | null;
   /** 4. The brand's own logo file; its name when there is none. */
   logo: { path: string | null; name: string };
   /** 5 + 6. Headline, description and button, drawn in code. The offer is the marketer's, shown in a badge above the headline. */
@@ -182,7 +179,6 @@ export interface Copy {
   description: string;
   cta: string;
   scene: string;
-  grade?: Grade;
   offer?: string;
 }
 
@@ -214,13 +210,7 @@ export function planLayers(
   return {
     format,
     // A brand ad has no product photo to show.
-    background: {
-      prompt: copy.scene,
-      path: null,
-      color: c?.background ?? "#f8f7f4",
-      look: look === "photo" && !product?.hero ? "scene" : look,
-      grade: copy.grade ?? "natural",
-    },
+    background: { prompt: copy.scene, path: null, color: c?.background ?? "#f8f7f4", look: look === "photo" && !product?.hero ? "scene" : look },
     product: product?.hero ? { path: product.hero.path, kind: product.hero.kind, scale: 1, bleed: product.hero.bleed } : null,
     logo: { path: logoPath, name: kit.name?.value ?? "" },
     copy: { headline: copy.headline, description: copy.description, cta: copy.cta, ...(copy.offer && { offer: copy.offer }) },
