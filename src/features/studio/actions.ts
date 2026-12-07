@@ -3,9 +3,13 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import { track } from "@/adapters/db/events";
 import { db } from "@/adapters/db/server";
-import { refine, retry } from "./generate";
+import { signedUrls } from "@/adapters/storage";
+import type { Layers } from "@/features/composer/layers";
+import { drawnOf, refine, retry } from "./generate";
 
 const id = z.string().uuid();
+const spot = z.object({ x: z.number().min(-2000).max(2000), y: z.number().min(-2000).max(2000), scale: z.number().min(0.4).max(2.5) }).optional();
+const hex = z.string().regex(/^#[0-9a-f]{6}$/i);
 const Refinement = z.object({
   feedback: z.string().trim().max(500).optional(),
   copy: z
@@ -18,11 +22,21 @@ const Refinement = z.object({
     .optional(),
   look: z.enum(["scene", "plain", "photo"]).optional(),
   format: z.enum(["interstitial", "story", "feed", "landscape"]).optional(),
+  place: z
+    .object({
+      logo: spot,
+      copy: spot,
+      cta: spot,
+      product: z.object({ left: z.number().int(), top: z.number().int(), width: z.number().int().min(20).max(2000), height: z.number().int().min(20).max(2000) }).optional(),
+    })
+    .nullable()
+    .optional(),
+  colors: z.object({ ink: hex, cta: hex, ctaText: hex }).partial().optional(),
 });
 
 export async function refineAd(adId: string, input: z.infer<typeof Refinement>) {
-  const { feedback, copy, price, look, format } = Refinement.parse(input);
-  await refine(await db(), id.parse(adId), { feedback: feedback || undefined, copy, price, look, format });
+  const { feedback, ...rest } = Refinement.parse(input);
+  await refine(await db(), id.parse(adId), { feedback: feedback || undefined, ...rest });
   refresh();
 }
 
@@ -35,6 +49,19 @@ export async function setApproved(variantId: string, approved: boolean) {
   await supabase.from("variants").update({ approved_at: approved ? new Date().toISOString() : null }).eq("id", variantId);
   await track(supabase, approved ? "approved" : "unapproved", { variantId });
   refresh();
+}
+
+/** What the layout editor draws: a finished version's layers, its colors as drawn, and its layer images. */
+export async function layoutOf(variantId: string) {
+  const supabase = await db();
+  const { data: v } = await supabase.from("variants").select("layers, background_path").eq("id", id.parse(variantId)).eq("status", "ready").maybeSingle();
+  if (!v?.background_path) throw new Error("This version isn't ready.");
+  const l = v.layers as unknown as Layers;
+  const [urls, drawn] = await Promise.all([
+    signedUrls(supabase, [v.background_path, ...(l.product ? [l.product.path] : []), ...(l.logo.path ? [l.logo.path] : [])]),
+    drawnOf(supabase, l, v.background_path),
+  ]);
+  return { layers: { ...l, drawn }, background: urls.get(v.background_path)!, product: l.product ? (urls.get(l.product.path) ?? null) : null, logo: l.logo.path ? (urls.get(l.logo.path) ?? null) : null };
 }
 
 export async function retryAd(adId: string) {

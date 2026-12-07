@@ -3,9 +3,11 @@ import { ArrowUpRight, Download } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { OptionPicker } from "@/components/option-picker";
+import { same } from "@/core/same";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { FRAMES, LOOKS, type Format, type Look } from "@/features/composer/layers";
 import { refineAd, setApproved } from "./actions";
+import { LayoutEditor } from "./layout-editor";
 import { busy, type AdView, type VersionView } from "./types";
 
 const CHIPS = ["More premium", "Larger product", "More minimal", "Bolder colors"];
@@ -39,6 +41,7 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
   const [chips, setChips] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const [editing, setEditing] = useState(false);
   const ready = ad.versions.filter((v) => v.status === "ready");
   const latest = ready.at(-1);
   const previous = ready.at(-2);
@@ -52,7 +55,7 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
     const copy = { headline: text("headline"), description: text("description"), cta: text("cta") };
     const changed = Object.fromEntries(Object.entries(copy).filter(([k, val]) => val && val !== latest.copy[k as keyof typeof copy]));
     const price = text("price") ? { now: text("price"), was: text("was") || null } : null;
-    const repriced = JSON.stringify(price) !== JSON.stringify(latest.price);
+    const repriced = !same(price, latest.price);
     const look = text("look") as Look;
     const format = text("format") as Format;
     const relook = look !== latest.look;
@@ -85,7 +88,9 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
         <DialogDescription className="sr-only">Refine this ad, compare versions and approve one.</DialogDescription>
         <div className="grid lg:grid-cols-[1.4fr_1fr]">
           <section className="space-y-6 border-line p-6 lg:border-r">
-            {latest ? (
+            {latest && editing ? (
+              <LayoutEditor key={latest.id} adId={ad.id} variantId={latest.id} onClose={() => setEditing(false)} />
+            ) : latest ? (
               <div className={`grid gap-6 ${previous ? "grid-cols-2" : "grid-cols-1"}`}>
                 {previous && <Preview v={previous} label="Previous" />}
                 <Preview v={latest} label={previous ? "Latest" : FRAMES[latest.format].label} />
@@ -93,7 +98,14 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
             ) : (
               <p className="py-24 text-center text-subtle">{failed ? "This ad couldn't be made. Try again from the gallery." : "The first version is still being created…"}</p>
             )}
-            {previous && latest && (
+            {latest && !editing && (
+              <div className="flex justify-center">
+                <button disabled={working} onClick={() => setEditing(true)} className="rounded-full border border-line px-4 py-2 text-sm hover:border-ink disabled:opacity-60">
+                  Edit layout: move, resize, recolor
+                </button>
+              </div>
+            )}
+            {previous && latest && !editing && (
               <div className="flex justify-center gap-3">
                 <button disabled={pending} onClick={() => approve(previous)} className="rounded-full border border-line px-4 py-2 text-sm hover:border-ink disabled:opacity-60">
                   {previous.approved ? "Unapprove" : `Use version ${previous.n}`}

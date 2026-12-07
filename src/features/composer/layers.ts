@@ -1,5 +1,6 @@
 import { readableOn } from "@/core/color";
 import type { Kit } from "@/core/kit";
+import { same } from "@/core/same";
 
 /** Space between the last line of copy and the top of the product. */
 export const TEXT_GAP = 40;
@@ -29,6 +30,8 @@ export interface Frame {
   product: { cx: number; base: number; maxW: number; top: number | null };
   /** Price tag and button: stacked from top, or side by side (row) in a short frame. */
   cta: { top: number; h: number; font: number; row: boolean };
+  /** Bands the app's own UI covers, kept clear. */
+  safe?: { top: number; bottom: number };
 }
 
 const INTERSTITIAL: Frame = {
@@ -57,6 +60,7 @@ export const FRAMES: Record<Format, Frame> = {
     ...INTERSTITIAL,
     label: "Story 9:16",
     hint: "Instagram, TikTok: UI areas kept clear",
+    safe: { top: 250, bottom: 340 },
     textTop: 390,
     sizes: [112, 98, 86, 76],
     maxHeadline: 240,
@@ -117,6 +121,15 @@ export interface Box {
   height: number;
 }
 
+/** The parts drawn in code that the marketer can drag and resize. */
+export type Part = "logo" | "copy" | "cta";
+/** Where a part was dragged (its top-left, in frame pixels) and its size against the format's layout. */
+export interface Spot {
+  x: number;
+  y: number;
+  scale: number;
+}
+
 /**
  * One ad version as independent layers, back to front. Stored per variant: editing copy re-renders from this document
  * without a new image, and a new background replaces only layer 1.
@@ -138,7 +151,12 @@ export interface Layers {
   copy: { headline: string; description: string; cta: string };
   /** Only from real store prices: never invented. */
   price: { now: string; was: string | null } | null;
-  style: { heading: string; body: string; cta: string; ctaText: string };
+  /** Ink: a text color the marketer chose; otherwise it is picked from the pixels behind the copy. */
+  style: { heading: string; body: string; cta: string; ctaText: string; ink?: string };
+  /** Where the marketer moved things in the editor. A part not here sits where the format puts it. */
+  place?: Partial<Record<Part, Spot>> & { product?: Box };
+  /** What the renderer picked from the background (text color, logo backing), kept so the editor shows the same. */
+  drawn?: { ink: string; plate: string | null };
   /** Copy the marketer typed themselves: revisions keep it. */
   locked: { headline: boolean; description: boolean; cta: boolean };
 }
@@ -191,11 +209,22 @@ export function planLayers(
 /** A model's line break that strands one word ("…your gut\nback.") reads as a mistake: join it. Typed headlines keep theirs. */
 export const tidyHeadline = (headline: string) => headline.replace(/\n(?=\S+$)/, " ");
 
-/** A scene painted around the product only works with the product where it was painted and the copy clear of it. */
+/**
+ * A scene painted around the product only works with the product where it was painted and the copy clear of it.
+ * Copy the marketer placed is theirs to keep clear.
+ */
 export function fitsScene(l: Layers, painted: Layers) {
   const f = frameOf(l);
-  const clear = f.product.top !== null || textBottom(l.copy, f) + TEXT_GAP <= (l.product?.box?.top ?? Infinity);
-  return !painted.background.grounded || (l.product?.scale === painted.product?.scale && clear);
+  const moved = !!l.place?.product && !same(l.place.product, painted.product?.box);
+  const clear = f.product.top !== null || !!l.place?.copy || textBottom(l.copy, f) + TEXT_GAP <= (l.product?.box?.top ?? Infinity);
+  return !painted.background.grounded || (l.product?.scale === painted.product?.scale && !moved && clear);
+}
+
+/** The copy block as drawn: where the marketer placed it, or where the format puts it. */
+export function copyBlock(l: Layers) {
+  const f = frameOf(l);
+  const s = l.place?.copy ?? { x: f.margin, y: f.textTop, scale: 1 };
+  return { ...s, width: f.textW * s.scale, bottom: s.y + (textBottom(l.copy, f) - f.textTop) * s.scale };
 }
 
 /** Wrapped headline lines at a size (bold sans ≈ 0.55em per character). */

@@ -1,15 +1,14 @@
 import "server-only";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { fontNames } from "./overlay";
 
 const FALLBACK_DIR = path.join(process.cwd(), "src/features/composer/fonts");
 const cache = new Map<string, Promise<ArrayBuffer | null>>();
 
-/** "Exo2" → ["Exo2", "Exo 2"]: brand fonts are often reported by their CSS name. */
-const candidates = (family: string) => [...new Set([family, family.replace(/([a-z])([A-Z0-9])/g, "$1 $2").replace(/-/g, " ")])];
 
 async function fromGoogle(family: string, weight: number) {
-  for (const name of candidates(family)) {
+  for (const name of fontNames(family)) {
     // An old User-Agent makes Google Fonts serve TrueType, which Satori can read (it can't read WOFF2).
     const css = await fetch(`https://fonts.googleapis.com/css2?family=${encodeURIComponent(name)}:wght@${weight}`, {
       headers: { "User-Agent": "Mozilla/4.0" },

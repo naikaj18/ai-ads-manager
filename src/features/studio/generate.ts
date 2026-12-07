@@ -9,6 +9,7 @@ import { get, put } from "@/adapters/storage";
 import type { ProductImage } from "@/core/catalog";
 import type { Kit } from "@/core/kit";
 import type { Angle, Brief } from "@/features/brief";
+import { same } from "@/core/same";
 import { fitsScene, FRAMES, frameOf, LOOKS, planLayers, productBox, type Format, type Layers, type Look } from "@/features/composer/layers";
 import { render } from "@/features/composer/render";
 import { aroundPrompt, backgroundPrompt, paintAround, paintBackground, plainBackground } from "@/features/image/background";
@@ -40,15 +41,18 @@ async function feedbackFor(supabase: Db, adId: string) {
 }
 
 /** Draws one version from its layers and stores the PNG. */
-async function draw(supabase: Db, l: Layers, background: Buffer, path: string) {
+async function draw(supabase: Db, l: Layers, background: Buffer, path?: string) {
   const [product, logo] = await Promise.all([
     l.product ? get(supabase, l.product.path) : null,
     l.logo.path ? get(supabase, l.logo.path).catch(() => null) : null,
   ]);
-  const png = await render(l, { background, product, logo });
-  await put(supabase, path, png);
-  return png;
+  const out = await render(l, { background, product, logo });
+  if (path) await put(supabase, path, out.png);
+  return out;
 }
+
+/** A version's text color and logo backing; versions made before these were kept are measured again. */
+export const drawnOf = async (supabase: Db, l: Layers, backgroundPath: string) => l.drawn ?? (await draw(supabase, l, await get(supabase, backgroundPath))).drawn;
 
 /** The campaign is ready once nothing is queued or painting. */
 async function settle(supabase: Db, campaignId: string) {
@@ -79,7 +83,7 @@ async function paintScene(supabase: Db, chosen: Layers, feedback: string[], phot
   if (look === "scene" && l.product?.kind === "cutout") {
     const product = await get(supabase, l.product.path);
     const { width = 1, height = 1 } = await sharp(product).metadata();
-    const box = productBox(l.product, { width, height }, l.copy, f);
+    const box = l.place?.product ?? productBox(l.product, { width, height }, l.copy, f);
     const painted = await paintAround(product, box, aroundPrompt(l.background.prompt, feedback, f), f).catch((e) => console.error("scene around the product failed, using plain", e));
     if (painted) return { background: painted, ai: true, layers: { ...l, background: { ...l.background, grounded: true }, product: { ...l.product, box } } };
   } else if (look === "scene") {
@@ -108,11 +112,11 @@ async function paintVariant(supabase: Db, id: string) {
     const background = await sharp(painted).flatten({ background: "#ffffff" }).jpeg({ quality: 92 }).toBuffer();
     const layers: Layers = { ...l, background: { ...l.background, path: `${base}/background.jpg` } };
     await put(supabase, layers.background.path!, background);
-    const png = await draw(supabase, layers, background, `${base}/ad.png`);
+    const { png, drawn } = await draw(supabase, layers, background, `${base}/ad.png`);
     const style = ai ? "scene" : "plain";
     await supabase
       .from("variants")
-      .update({ status: "ready", style, layers: asJson(layers), background_path: layers.background.path, png_path: `${base}/ad.png`, error: null })
+      .update({ status: "ready", style, layers: asJson({ ...layers, drawn }), background_path: layers.background.path, png_path: `${base}/ad.png`, error: null })
       .eq("id", id);
     await track(supabase, "variant_ready", { variantId: id, ms: Date.now() - started, style, look: l.background.look ?? "scene", grounded: !!l.background.grounded });
     const reference = hero ? await safeFetch(hero.src, {}, 10_000).then(async (r) => Buffer.from(await r.arrayBuffer())).catch(() => null) : null;
@@ -188,8 +192,8 @@ async function redraw(supabase: Db, parent: Awaited<ReturnType<typeof newest>>, 
     .single();
   if (error) throw new Error(error.message);
   const path = `${parent.workspace_id}/${v.id}/ad.png`;
-  await draw(supabase, layers, await get(supabase, parent.background_path), path);
-  await supabase.from("variants").update({ status: "ready", background_path: parent.background_path, png_path: path }).eq("id", v.id);
+  const { drawn } = await draw(supabase, layers, await get(supabase, parent.background_path), path);
+  await supabase.from("variants").update({ status: "ready", layers: asJson({ ...layers, drawn }), background_path: parent.background_path, png_path: path }).eq("id", v.id);
   return v.id;
 }
 
@@ -208,6 +212,9 @@ export interface Refinement {
   price?: Layers["price"];
   look?: Look;
   format?: Format;
+  /** From the layout editor; null puts every part back where the format puts it. */
+  place?: Layers["place"] | null;
+  colors?: Partial<Pick<Layers["style"], "ink" | "cta" | "ctaText">>;
 }
 
 /**
@@ -215,11 +222,18 @@ export interface Refinement {
  * rewrites copy, background brief and product size; only a changed look, a resized product or copy that would run
  * into a product the scene was painted around paints a new background.
  */
-export async function refine(supabase: Db, adId: string, { feedback, copy = {}, price, look, format }: Refinement) {
+export async function refine(supabase: Db, adId: string, { feedback, copy = {}, price, look, format, place, colors = {} }: Refinement) {
   const parent = await newest(supabase, adId, true);
   const edited = (Object.keys(copy) as (keyof Layers["copy"])[]).filter((k) => copy[k] && copy[k] !== parent.layers.copy[k]);
-  const repriced = price !== undefined && JSON.stringify(price) !== JSON.stringify(parent.layers.price);
-  const relook = (look !== undefined && look !== (parent.layers.background.look ?? "scene")) || (format !== undefined && format !== (parent.layers.format ?? "interstitial"));
+  const repriced = price !== undefined && !same(price, parent.layers.price);
+  const relooked = look !== undefined && look !== (parent.layers.background.look ?? "scene");
+  const reformatted = format !== undefined && format !== (parent.layers.format ?? "interstitial");
+  const relook = relooked || reformatted;
+  const placed = place !== undefined && !same(place, parent.layers.place);
+  const recolored = (Object.keys(colors) as (keyof typeof colors)[]).some((k) => colors[k] !== parent.layers.style[k]);
+  const box = place?.product;
+  const f = FRAMES[format ?? parent.layers.format ?? "interstitial"];
+  if (box && (box.left < 0 || box.top < 0 || box.left + box.width > f.w || box.top + box.height > f.h)) throw new Error("The product must stay inside the ad.");
   let layers: Layers = {
     ...parent.layers,
     copy: { ...parent.layers.copy, ...Object.fromEntries(edited.map((k) => [k, copy[k]])) },
@@ -227,17 +241,23 @@ export async function refine(supabase: Db, adId: string, { feedback, copy = {}, 
     price: repriced ? price! : parent.layers.price,
     background: { ...parent.layers.background, look: look ?? parent.layers.background.look },
     format: format ?? parent.layers.format,
+    // Placements belong to one format's frame.
+    place: reformatted ? undefined : placed ? (place ?? undefined) : parent.layers.place,
+    style: { ...parent.layers.style, ...colors },
   };
   const typed = [
     ...edited.map((k) => `Your ${k === "cta" ? "button text" : k}`),
     ...(repriced ? [price ? "Your price" : "Price tag hidden"] : []),
-    ...(look && look !== (parent.layers.background.look ?? "scene") ? [`Background: ${LOOKS[look].label}`] : []),
-    ...(format && format !== (parent.layers.format ?? "interstitial") ? [`Format: ${FRAMES[format].label}`] : []),
+    ...(relooked ? [`Background: ${LOOKS[look!].label}`] : []),
+    ...(reformatted ? [`Format: ${FRAMES[format!].label}`] : []),
+    ...(placed ? [place ? "Your layout" : "Layout reset"] : []),
+    ...(recolored ? ["Your colors"] : []),
   ];
   if (!feedback) {
     if (!typed.length) return;
     await (!relook && fitsScene(layers, parent.layers) ? redraw : repaint)(supabase, parent, layers, typed.join("\n"));
-    return track(supabase, "copy_edited", { adId, fields: [...edited, ...(repriced ? ["price"] : []), ...(relook ? ["look"] : [])] });
+    const fields = [...edited, ...(repriced ? ["price"] : []), ...(relook ? ["look"] : []), ...(placed ? ["layout"] : []), ...(recolored ? ["colors"] : [])];
+    return track(supabase, "copy_edited", { adId, fields });
   }
   await supabase.from("feedback").insert({ variant_id: parent.id, text: feedback });
   const r = await revise(layers, await feedbackFor(supabase, adId), parent.kit.voice?.value ?? null);
@@ -247,6 +267,8 @@ export async function refine(supabase: Db, adId: string, { feedback, copy = {}, 
     price: r.price,
     background: { ...layers.background, prompt: r.scene },
     product: layers.product && { ...layers.product, scale: r.productScale },
+    // A new product size replaces where the marketer put the product.
+    place: layers.place && { ...layers.place, product: r.productScale === layers.product?.scale ? layers.place.product : undefined },
   };
   const summary = [...typed, ...r.changes].join("\n");
   await track(supabase, "refined", { adId, feedback: feedback.slice(0, 200), repaint: r.repaint });

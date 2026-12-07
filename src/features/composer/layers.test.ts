@@ -59,6 +59,16 @@ describe("fitsScene", () => {
     expect(fitsScene(wide, { ...painted, format: "landscape" })).toBe(true);
   });
 
+  it("keeps the scene when the product box comes back with its keys in another order", () => {
+    const { left, top, width, height } = product.box;
+    expect(fitsScene({ ...painted, place: { product: { height, width, top, left } } }, painted)).toBe(true);
+  });
+
+  it("repaints when the marketer moves the product, not when they move or resize the copy", () => {
+    expect(fitsScene({ ...painted, place: { product: { ...product.box, left: product.box.left + 40 } } }, painted)).toBe(false);
+    expect(fitsScene({ ...painted, place: { product: product.box, copy: { x: 72, y: 900, scale: 1.4 } } }, painted)).toBe(true);
+  });
+
   it("always fits a scene painted without the product", () => {
     const loose = { ...painted, background: { ...painted.background, grounded: false } };
     expect(fitsScene({ ...loose, product: { ...product, scale: 1.2 } }, loose)).toBe(true);
