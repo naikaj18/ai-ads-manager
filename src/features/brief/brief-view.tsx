@@ -1,4 +1,5 @@
 import type { Kit } from "@/core/kit";
+import { retryResearch } from "@/features/research/actions";
 import type { Brief } from ".";
 import { BrandCard } from "./brand-card";
 import { BriefActions } from "./brief-actions";
@@ -8,6 +9,8 @@ import { ProductChooser } from "./product-chooser";
 
 interface Props {
   brandId: string;
+  /** The store's address, to read it again. */
+  storeUrl: string;
   campaignId: string;
   kit: Partial<Kit>;
   brief: Brief;
@@ -18,7 +21,7 @@ interface Props {
 }
 
 /** The first checkpoint: the agent pitches, the marketer adjusts or approves. Nothing is generated before this. */
-export function BriefView({ brandId, campaignId, kit, brief, products, selected, types }: Props) {
+export function BriefView({ brandId, storeUrl, campaignId, kit, brief, products, selected, types }: Props) {
   return (
     <div className="space-y-12">
       <header className="space-y-3">
@@ -35,7 +38,15 @@ export function BriefView({ brandId, campaignId, kit, brief, products, selected,
           <ProductChooser campaignId={campaignId} products={products} selected={selected} recommended={brief.recommended} />
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-subtle">Ads use the store&apos;s original product photos, never a redrawn product.</p>
-            <CatalogBrowser brandId={brandId} campaignId={campaignId} types={types} />
+            <div className="flex items-center gap-3">
+              {/* A catalog read before the store changed (or before this app read stores' category pages): research it again. */}
+              <form action={retryResearch}>
+                <input type="hidden" name="url" value={storeUrl} />
+                <input type="hidden" name="force" value="1" />
+                <button className="text-sm text-subtle underline-offset-4 hover:text-ink hover:underline">Read the store again</button>
+              </form>
+              <CatalogBrowser brandId={brandId} campaignId={campaignId} types={types} />
+            </div>
           </div>
         </section>
       )}

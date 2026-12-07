@@ -14,20 +14,42 @@ const CACHE_MS = 24 * 3600_000;
 type Raw = { shopify: Awaited<ReturnType<typeof fetchShopify>>; page: Page | null; products: StoreProduct[] };
 type BrandRow = { id: string; domain: string; url: string; kit: Json };
 
-function productsFromPage(page: Page | null, origin: string): StoreProduct[] {
+function productsFromPage(page: Page | null, origin: string, type: string | null): StoreProduct[] {
   const abs = (u?: string) => (u ? new URL(u, origin).href : null);
+  // One product in another color is another URL query, not another product.
+  const key = (u: string) => new URL(u, origin).origin + new URL(u, origin).pathname;
   return (page?.json?.products ?? []).map((p) => ({
-    externalId: abs(p.url) ?? p.title,
+    externalId: p.url ? key(p.url) : p.title,
     title: p.title,
     description: null,
     url: abs(p.url),
-    productType: null,
+    productType: type,
     tags: [],
-    price: p.price ?? null,
+    // A promotion tile ("Buy 2, get 1 free") comes back priced 0: not a real price.
+    price: p.price ? p.price : null,
     compareAtPrice: null,
     available: true,
     images: p.image ? [{ src: abs(p.image)! }] : [],
   }));
+}
+
+/** Category pages read for a store with no product feed, and how long one may wait for Firecrawl's browsers (5 run at once). */
+const CATEGORIES = 6;
+const CATEGORY_MS = 100_000;
+
+/**
+ * A store with no product feed: the products on a few of its category pages, typed by category, then the
+ * homepage's. The homepage alone shows a dozen featured items, often the same model for men and women.
+ */
+async function crawlProducts(page: Page | null, origin: string) {
+  const host = new URL(origin).host;
+  const categories = (page?.json?.categories ?? []).filter((c) => URL.canParse(c.url, origin) && new URL(c.url, origin).host === host).slice(0, CATEGORIES);
+  const pages = await Promise.all(
+    categories.map((c) => scrape(new URL(c.url, origin).href, [productsFormat], CATEGORY_MS).catch((e) => (console.error("category page failed", c.url, e), null))),
+  );
+  const all = [...pages.flatMap((p, i) => productsFromPage(p, origin, categories[i].name.trim().slice(0, 60))), ...productsFromPage(page, origin, null)];
+  const seen = new Set<string>();
+  return all.filter((p) => !seen.has(p.externalId) && seen.add(p.externalId));
 }
 
 export async function collect(origin: string): Promise<Raw> {
@@ -37,7 +59,7 @@ export async function collect(origin: string): Promise<Raw> {
     return null;
   });
   if (!shopify && !page) throw new Error("Couldn't read this site. It may be down or block automated visits.");
-  return { shopify, page, products: shopify?.products ?? productsFromPage(page, origin) };
+  return { shopify, page, products: shopify?.products ?? (await crawlProducts(page, origin)) };
 }
 
 /** Raw research is shared across workspaces per domain for a day; it holds only public store data. */
@@ -102,6 +124,11 @@ export async function research(db: SupabaseClient<Database>, brand: BrandRow) {
     const raw = await collectCached(brand.domain, brand.url);
     let kit = mergeKit(brand.kit as Partial<Kit>, buildKit(raw, null));
     await step(2, { kit: kit as unknown as NonNullable<Json> });
+    // Products the store no longer lists (or listed under another id) drop out of suggestions and search; campaigns keep theirs.
+    if (raw.products.length) {
+      const { error } = await db.from("products").update({ available: false }).eq("brand_id", brand.id);
+      if (error) throw new Error(`Saving products failed: ${error.message}`);
+    }
     // ~270 KB batches, each tried twice: requests of a few megabytes to the database drop under load.
     for (let i = 0; i < raw.products.length; i += PRODUCT_BATCH) {
       const rows = raw.products.slice(i, i + PRODUCT_BATCH).map((p) => ({

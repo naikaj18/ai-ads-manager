@@ -118,12 +118,15 @@ export async function writeBrief(supabase: Db, brand: { id: string; kit: Json },
   );
   // The angles are written for the first pick: lead with its type, a clean product shot first.
   const type = (i: number) => byId.get(picked[i])?.product_type;
-  const best = heroes.findIndex((h, i) => h?.kind === "cutout" && type(i) === type(0));
+  const best = heroes.findIndex((h, i) => h?.kind === "cutout" && (i === 0 || sameType(type(i), type(0))));
   const lead = best >= 0 ? best : heroes.findIndex((h) => h !== null);
   const productId = lead >= 0 ? picked[lead] : null;
-  const { angles, note } = lead > 0 && type(lead) !== type(0) ? await plan(kit, direction, [byId.get(productId!)!]) : output;
+  const { angles, note } = lead > 0 && !sameType(type(lead), type(0)) ? await plan(kit, direction, [byId.get(productId!)!]) : output;
   return { brief: { note, candidates: picked.filter((_, i) => heroes[i] !== null), recommended: productId, angles }, productId };
 }
+
+/** Angles written for one product fit another only when both have the same known type: a store without types could be selling a jacket or a backpack. */
+export const sameType = (a?: string | null, b?: string | null) => !!a && a === b;
 
 /** The catalog's product types with their counts, biggest first (the API serves at most 1,000 rows a request). */
 export async function productTypes(supabase: Db, brandId: string) {

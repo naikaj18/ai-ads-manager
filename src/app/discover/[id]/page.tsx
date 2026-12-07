@@ -74,7 +74,7 @@ async function Discover({ params }: { params: Promise<{ id: string }> }) {
   return (
     <>
       <Stepper at="Create" />
-      <BriefView brandId={brand.id} campaignId={campaign.id} kit={kit} brief={brief} products={products} selected={campaign.product_id} types={types} />
+      <BriefView brandId={brand.id} storeUrl={brand.url} campaignId={campaign.id} kit={kit} brief={brief} products={products} selected={campaign.product_id} types={types} />
     </>
   );
 }

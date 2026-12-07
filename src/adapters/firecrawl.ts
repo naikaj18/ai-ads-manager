@@ -13,13 +13,14 @@ export type Page = {
   markdown?: string;
   rawHtml?: string;
   branding?: Branding;
-  json?: { products?: { title: string; url?: string; price?: number; image?: string }[] };
+  json?: { products?: { title: string; url?: string; price?: number; image?: string }[]; categories?: { name: string; url: string }[] };
   metadata?: { title?: string; description?: string; language?: string };
 };
 
 export const productsFormat = {
   type: "json",
-  prompt: "List the products for sale shown on this page, with their page URL, price and main image URL.",
+  prompt:
+    "List the products for sale shown on this page, with their page URL, price and main image URL. Also list up to 8 of the store's category pages linked from its navigation, one per kind of product (such as jackets, footwear, backpacks), not audiences (men, women, kids), sales, gift guides or new arrivals.",
   schema: {
     type: "object",
     properties: {
@@ -30,6 +31,10 @@ export const productsFormat = {
           properties: { title: { type: "string" }, url: { type: "string" }, price: { type: "number" }, image: { type: "string" } },
           required: ["title"],
         },
+      },
+      categories: {
+        type: "array",
+        items: { type: "object", properties: { name: { type: "string" }, url: { type: "string" } }, required: ["name", "url"] },
       },
     },
   },

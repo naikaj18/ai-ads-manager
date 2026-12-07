@@ -9,7 +9,7 @@ import type { Format, Look } from "@/features/composer/layers";
 import { findHero } from "@/features/image/hero";
 import { editKit } from "@/features/research/kit-edit";
 import { createAds } from "@/features/studio/generate";
-import { anglesFor, draftCampaign, writeBrief, type Brief } from ".";
+import { anglesFor, draftCampaign, sameType, writeBrief, type Brief } from ".";
 import { PAGE, toCandidate } from "./candidate";
 
 const id = z.string().uuid();
@@ -41,7 +41,7 @@ export async function chooseProduct(campaignId: string, productId: string): Prom
   if (error) throw new Error("Product not found.");
   if (!p.hero && !(await findHero(supabase, p).catch(() => null))) return "This product has no photo that works in an ad. Pick another one.";
   const brief = campaign.brief as unknown as Brief;
-  const rewritten = current?.product_type !== p.product_type ? await anglesFor(campaign.brands.kit, campaign.direction, p) : null;
+  const rewritten = p.id !== campaign.product_id && !sameType(current?.product_type, p.product_type) ? await anglesFor(campaign.brands.kit, campaign.direction, p) : null;
   const next: Brief = {
     ...brief,
     candidates: brief.candidates.includes(p.id) ? brief.candidates : [...brief.candidates, p.id],
