@@ -29,7 +29,7 @@ async function Campaigns({ searchParams }: { searchParams: PageProps<"/campaigns
     });
     return { ...c, thumbs: latest.flatMap((v) => (v?.png_path ? [v.png_path] : [])), approved: latest.filter((v) => v?.approved_at).length };
   });
-  const listed = rows.filter((c) => (filter === "draft" ? c.approved < c.ads.length : filter === "approved" ? c.ads.length > 0 && c.approved === c.ads.length : true));
+  const listed = rows.filter((c) => (filter === "draft" ? c.status === "brief" || c.approved < c.ads.length : filter === "approved" ? c.ads.length > 0 && c.approved === c.ads.length : true));
   const urls = await signedUrls(supabase, listed.flatMap((c) => c.thumbs));
   const tabs = (
     <nav className="flex gap-2 text-sm">
