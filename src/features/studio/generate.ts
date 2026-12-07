@@ -69,14 +69,14 @@ async function settle(supabase: Db, campaignId: string) {
 /**
  * Layer 1, by the chosen look. The store photo as it is. An AI scene: a cut-out product gets it painted around it at
  * its final place, so surface, shadow and light are made for it; a card or a brand ad gets one painted from the
- * brief. The brand-color gradient when chosen, or when the models fail.
+ * brief. The brand-color gradient when chosen, when the models fail, or when told why not to paint (skip).
  */
-async function paintScene(supabase: Db, chosen: Layers, feedback: string[], photo: string | null) {
+async function paintScene(supabase: Db, chosen: Layers, feedback: string[], photo: string | null, skip = "") {
   // A brand ad has no store photo: it gets a scene.
   const look = chosen.background.look === "photo" && !photo ? "scene" : (chosen.background.look ?? "scene");
   const l = { ...chosen, background: { ...chosen.background, look } };
   const f = frameOf(l);
-  let why = "";
+  let why = skip;
   const failed = (e: unknown) => {
     console.error("AI scene failed, using the brand color", e);
     why = explain(e);
@@ -88,14 +88,14 @@ async function paintScene(supabase: Db, chosen: Layers, feedback: string[], phot
     return { background: Buffer.from(await res.arrayBuffer()), ai: false, layers: loose };
   }
   // A product running off the ad's bottom has no surface to stand on: it goes on a scene of its own, blurred behind it.
-  if (look === "scene" && l.product?.kind === "cutout" && !l.product.bleed) {
+  if (look === "scene" && !why && l.product?.kind === "cutout" && !l.product.bleed) {
     const product = await get(supabase, l.product.path);
     const { width = 1, height = 1 } = await sharp(product).metadata();
     const box = l.place?.product ?? productBox(l.product, { width, height }, l.copy, f);
     const painted = await paintAround(product, box, aroundPrompt(l.background.prompt, feedback, f, box), f).catch(failed);
     if (painted)
       return { background: painted.scene, lit: painted.lit, ai: true, layers: { ...l, background: { ...l.background, grounded: true }, product: { ...l.product, box } } };
-  } else if (look === "scene") {
+  } else if (look === "scene" && !why) {
     const painted = await paintBackground(backgroundPrompt(l.background.prompt, l.product ? "card" : "none", feedback, f), f).catch(failed);
     if (painted) return { background: painted, ai: true, layers: l };
   }
@@ -104,7 +104,8 @@ async function paintScene(supabase: Db, chosen: Layers, feedback: string[], phot
 
 /**
  * Layer 1 is painted, then every layer is drawn on top and the ad reviewed. A scene the reviewer finds with the product
- * where it would never be (boots in the middle of a road) is painted once more, told why; the first stays if that fails.
+ * where it would never be (boots in the middle of a road) or a second one of it is painted once more, told why; if the
+ * reviewer finds that one wrong too, the ad uses the brand color.
  */
 async function paintVariant(supabase: Db, id: string) {
   const started = Date.now();
@@ -122,8 +123,8 @@ async function paintVariant(supabase: Db, id: string) {
       feedbackFor(supabase, v.ad_id),
       hero ? safeFetch(hero.src, {}, 10_000).then(async (r) => Buffer.from(await r.arrayBuffer())).catch(() => null) : null,
     ]);
-    const make = async (told: string[], dir: string) => {
-      const { background: painted, lit, ai, layers: l, note } = await paintScene(supabase, v.layers as unknown as Layers, [...feedback, ...told], photo);
+    const make = async (told: string[], dir: string, skip?: string) => {
+      const { background: painted, lit, ai, layers: l, note } = await paintScene(supabase, v.layers as unknown as Layers, [...feedback, ...told], photo, skip);
       // Kept to redraw later versions: a JPEG is a tenth of the PNG's size (a transparent store photo goes on white).
       const background = await sharp(painted).flatten({ background: "#ffffff" }).jpeg({ quality: 92 }).toBuffer();
       const layers: Layers = {
@@ -137,13 +138,13 @@ async function paintVariant(supabase: Db, id: string) {
     };
     const base = `${v.workspace_id}/${id}`;
     const first = await make([], base);
-    const misplaced = first.layers.background.grounded && first.review && !first.review.placed;
-    const again = misplaced
-      ? await make([`The product sat on ${first.review!.restsOn}, where no one would put it: rest it on the surface the scene names.`], `${base}/again`).catch(
-          (e) => (console.error("placement repaint failed", id, e), null),
-        )
-      : null;
-    const { ai, note, layers, png, review } = again?.ai ? again : first;
+    const wrong = ({ layers, review }: typeof first) => !!(layers.background.grounded && review && (!review.placed || review.copied));
+    const r = first.review;
+    const told = r ? [r.placed ? "" : `The product sat on ${r.restsOn}, where no one would keep it: put it where it fits how it was photographed.`, r.copied ? "A second one of the product showed in the photo: paint only this one." : ""] : [];
+    const again = wrong(first) ? await make(told.filter(Boolean), `${base}/again`).catch((e) => (console.error("repaint failed", id, e), null)) : null;
+    const kept = !wrong(first) ? first : again && !wrong(again) ? again : null;
+    // Never a scene the reviewer twice found wrong: the brand color, and the reason with it.
+    const { ai, note, layers, png, review } = kept ?? (await make([], `${base}/plain`, "Twice the scene put the product where no one would keep it, or showed a second one."));
     const style = ai ? "scene" : "plain";
     // Notes: what fell back while making it (the logo, the AI scene), and why.
     const notes = [v.error, note].filter(Boolean).join(" ") || null;
@@ -159,7 +160,7 @@ async function paintVariant(supabase: Db, id: string) {
       style,
       look: layers.background.look ?? "scene",
       grounded: !!layers.background.grounded,
-      repainted: !!again,
+      repainted: again ? (kept === again ? "kept" : "dropped") : null,
     });
   } catch (e) {
     console.error("variant failed", id, e);

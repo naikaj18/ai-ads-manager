@@ -37,17 +37,18 @@ export function backgroundPrompt(scene: string, stage: "card" | "none", feedback
 
 /**
  * Layer 1 painted around the real product, so the scene's surface, shadow, light and colors are made for it. The
- * product's size tells the camera: a close-up, so the surface it rests on is near and the setting far behind.
+ * product's photo decides the camera: the brief never sees it, so a scene that needs it draped would get a second one.
  */
 export function aroundPrompt(scene: string, feedback: string[], f: Frame, box: Box) {
   return [
     `The image is a real product photo placed on a blank grey canvas, at its final position and size in a ${f.paint.shape} ad.`,
     "Turn the blank canvas into a real photograph built around this exact product:",
     scene,
-    `The product fills about ${Math.round((100 * box.height) / f.h)}% of the frame's height, so this is a close-up: the surface it rests on runs toward the camera, and the setting is further back, out of focus. Everything is at true scale next to the product.`,
+    `The product fills about ${Math.round((100 * box.height) / f.h)}% of the frame's height: everything around it is at true scale.`,
     "Keep the product exactly as it is: same position, size, angle, shape, colors and printing. Do not redraw, move, resize, recolor, crop or duplicate it, and put nothing in front of it. Only the scene's light falls on it: its highlights, shading and reflected color come from this scene.",
+    "There is exactly one of it: nothing else like it anywhere in the photo.",
     "If a model wears the product, keep them exactly as they are too: they stand naturally in the scene with their feet on the ground, and where the photo cuts their body off, continue it below.",
-    "Match the camera to how the product was photographed: an item shot from above (clothing laid flat, a wallet) lies flat on a surface seen from above; an item shot from the side stands on a surface seen from the side. Adapt the setting to that camera angle.",
+    "Match the camera to how the product was photographed, over anything the scene says: clothing shot flat from the front makes a flat lay, the whole photo looking straight down at the surface it lies on (bed linen, a table top) from edge to edge, the scene's props lying around it, no walls, no horizon, no depth; an item shot from above (a wallet) lies flat, seen from above; an item shot from the side stands on a surface that runs toward the camera, the setting further back and out of focus. Adapt the setting to that camera.",
     "It rests on that surface with a soft, realistic contact shadow, lit by the same light as the scene: one light direction, color temperature and perspective for everything. Choose colors that flatter it.",
     quiet(f),
     PHOTO,

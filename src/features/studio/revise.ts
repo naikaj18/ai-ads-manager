@@ -37,7 +37,7 @@ export async function revise(l: Layers, feedback: string[], voice: string | null
     instructions: [
       "You revise one full-screen portrait ad made of layers: a background photo (described by the scene), the real product photo, a headline, a description and a button.",
       "Address the newest feedback first, keep earlier feedback that still applies, and change nothing the feedback doesn't ask for.",
-      "The scene describes only the background photo, as a shot in three parts: 'Rests on:' (a real spot someone would set this product down), 'Behind, out of focus:' (setting, props, colors) and 'Light:'. Never products, people or text.",
+      "The scene describes only the background photo, as a shot in three parts: 'Rests on:' (only the surface or fixture where someone would keep this product as its photo shows it, never naming the product: never draped, folded or worn), 'Behind, out of focus:' (setting, props, colors) and 'Light:'. Never products, people or text.",
       "When the marketer wants a larger product, also shorten the description so the product has more room.",
       "Never invent prices, discounts or claims. Never put a price in the headline, description or button: the ad has its own price tag.",
       ...(["headline", "description", "cta"] as const).filter((k) => l.locked[k]).map((k) => `The ${k} is locked by the marketer: return it unchanged.`),

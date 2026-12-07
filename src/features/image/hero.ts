@@ -45,7 +45,7 @@ async function pickBest(photos: Buffer[]) {
         content: [
           {
             type: "text",
-            text: "Product photos from a store. Which one works best as the hero of an ad: the whole product clearly visible, no text, labels, badges or placeholder graphics?",
+            text: "Product photos from a store. Which one works best as the hero of an ad: the product seen from the front, whole and clearly visible, no text, labels, badges or placeholder graphics?",
           },
           ...small.flatMap((data, i) => [{ type: "text" as const, text: `Photo ${i}:` }, { type: "file" as const, data, mediaType: "image/jpeg" }]),
         ],

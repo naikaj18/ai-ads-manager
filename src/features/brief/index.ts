@@ -18,7 +18,7 @@ export const Angle = z.object({
   scene: z
     .string()
     .describe(
-      "At most 400 characters: the photo the product is placed in, as a photographer's shot in three parts. 'Rests on:' the real spot in the foreground where someone would actually set this product down or keep it (boots on a porch step or a boot bench, a mug on a café table, a jacket over a chair), never where it wouldn't be (a road, a puddle, mid-air). 'Behind, out of focus:' the setting that tells this reason to buy, a few props, touches of the brand's colors. 'Light:' its direction, quality and time of day, suiting the grade. Each angle a different setting. No products, people, hands or text.",
+      "At most 400 characters: the photo the product is placed in, as a photographer's shot in three parts. 'Rests on:' only the surface or fixture in the foreground where someone would actually keep this product as its store photo shows it, never naming the product (for boots a porch step or a boot bench, for a mug a café table, for a jacket or a shirt a bed or a table it lies flat on, never the floor), never where it wouldn't be (a road, a puddle, mid-air), never draped, folded or worn. 'Behind, out of focus:' the setting that tells this reason to buy, a few props, touches of the brand's colors. 'Light:' its direction, quality and time of day, suiting the grade. Each angle a different setting. No products, people, hands or text.",
     ),
   grade: z
     .enum(GRADE_NAMES)
