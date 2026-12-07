@@ -89,7 +89,7 @@ export function CatalogBrowser({ brandId, campaignId, types }: Props) {
           ))}
         </div>
         {error && <p className="text-sm text-red-700">{error}</p>}
-        <div className="-mx-1 grid min-h-0 flex-1 grid-cols-2 content-start gap-3 overflow-y-auto px-1 pb-1 sm:grid-cols-4">
+        <div className="-mx-1 grid min-h-0 flex-1 auto-rows-max grid-cols-2 content-start gap-3 overflow-y-auto px-1 pb-1 sm:grid-cols-4">
           {results === null && <p className="col-span-full py-12 text-center text-subtle">Loading…</p>}
           {results?.length === 0 && <p className="col-span-full py-12 text-center text-subtle">No products match.</p>}
           {results?.map((p) => (
