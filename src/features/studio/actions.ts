@@ -4,7 +4,7 @@ import { z } from "zod";
 import { track } from "@/adapters/db/events";
 import { db } from "@/adapters/db/server";
 import { signedUrls } from "@/adapters/storage";
-import type { Layers } from "@/features/composer/layers";
+import { MAX_BLUR, type Layers } from "@/features/composer/layers";
 import { drawnOf, refine, retry } from "./generate";
 
 const id = z.string().uuid();
@@ -32,6 +32,9 @@ const Refinement = z.object({
     .nullable()
     .optional(),
   colors: z.object({ ink: hex, cta: hex, ctaText: hex }).partial().optional(),
+  blur: z.number().int().min(0).max(MAX_BLUR).optional(),
+  /** Empty removes the badge. */
+  offer: z.string().trim().max(32).optional(),
 });
 
 export async function refineAd(adId: string, input: z.infer<typeof Refinement>) {

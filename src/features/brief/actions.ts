@@ -5,11 +5,12 @@ import { z } from "zod";
 import { track } from "@/adapters/db/events";
 import { db } from "@/adapters/db/server";
 import type { Json } from "@/adapters/db/types";
+import { upcomingMoment } from "@/core/season";
 import type { Format, Look } from "@/features/composer/layers";
 import { findHero } from "@/features/image/hero";
 import { editKit } from "@/features/research/kit-edit";
 import { createAds } from "@/features/studio/generate";
-import { anglesFor, draftCampaign, sameType, writeBrief, type Brief } from ".";
+import { anglesFor, draftCampaign, sameType, withSeason, writeBrief, type Brief } from ".";
 import { PAGE, toCandidate } from "./candidate";
 
 const id = z.string().uuid();
@@ -41,7 +42,7 @@ export async function chooseProduct(campaignId: string, productId: string): Prom
   if (error) throw new Error("Product not found.");
   if (!p.hero && !(await findHero(supabase, p).catch(() => null))) return "This product has no photo that works in an ad. Pick another one.";
   const brief = campaign.brief as unknown as Brief;
-  const rewritten = p.id !== campaign.product_id && !sameType(current?.product_type, p.product_type) ? await anglesFor(campaign.brands.kit, campaign.direction, p) : null;
+  const rewritten = p.id !== campaign.product_id && !sameType(current?.product_type, p.product_type) ? await anglesFor(campaign.brands.kit, withSeason(campaign.direction, brief.moment), p) : null;
   const next: Brief = {
     ...brief,
     candidates: brief.candidates.includes(p.id) ? brief.candidates : [...brief.candidates, p.id],
@@ -69,9 +70,34 @@ export async function browseProducts(brandId: string, query: string, type: strin
 export async function adjustDirection(campaignId: string, direction: string) {
   const { supabase, campaign } = await draft(campaignId);
   const text = z.string().trim().min(3).max(600).parse(direction);
-  const { brief, productId } = await writeBrief(supabase, campaign.brands, text);
-  await supabase.from("campaigns").update({ brief: brief as unknown as NonNullable<Json>, product_id: productId, direction: text }).eq("id", campaign.id);
+  const { moment } = campaign.brief as unknown as Brief;
+  const { brief, productId } = await writeBrief(supabase, campaign.brands, withSeason(text, moment));
+  await supabase.from("campaigns").update({ brief: { ...brief, moment } as unknown as NonNullable<Json>, product_id: productId, direction: text }).eq("id", campaign.id);
   await track(supabase, "brief_adjusted", { campaignId, direction: text.slice(0, 200) });
+  refresh();
+}
+
+/**
+ * The seasonal option: the brief is rewritten for the moment ahead (Christmas in December) with festive angles, punchlines
+ * and scenes, and the marketer's offer, if any, goes in a badge on each ad. A new offer alone rewrites nothing; off brings
+ * everyday angles back.
+ */
+export async function setSeason(campaignId: string, on: boolean, offer: string) {
+  const { supabase, campaign } = await draft(campaignId);
+  const brief = campaign.brief as unknown as Brief;
+  const deal = z.string().trim().max(32).parse(offer) || null;
+  let next: Brief = { ...brief, moment: on && brief.moment ? { ...brief.moment, offer: deal } : undefined };
+  if (on !== !!brief.moment) {
+    const ahead = on ? upcomingMoment(new Date()) : null;
+    if (on && !ahead) throw new Error("No seasonal moment is coming up.");
+    const moment = ahead ? { name: ahead.name, date: ahead.date, offer: deal } : undefined;
+    const { data: p } = campaign.product_id ? await supabase.from("products").select(PRODUCT).eq("id", campaign.product_id).single() : { data: null };
+    const { angles, note } = await anglesFor(campaign.brands.kit, withSeason(campaign.direction, moment), p);
+    next = { ...next, moment, angles, note };
+  }
+  const { error } = await supabase.from("campaigns").update({ brief: next as unknown as NonNullable<Json> }).eq("id", campaign.id);
+  if (error) throw new Error(error.message);
+  await track(supabase, "season_set", { campaignId, moment: next.moment?.name ?? null, offer: !!deal });
   refresh();
 }
 
@@ -96,6 +122,9 @@ const KitInput = z.object({
   valueProp: z.string().trim().max(400),
   voice: z.string().trim().max(400),
   audience: z.string().trim().max(400),
+  tagline: z.string().trim().max(120),
+  proof: z.string().trim().max(400),
+  offers: z.string().trim().max(300),
   logo: z.union([z.url().max(500), z.literal("")]),
   colors: z.object({ primary: hex, background: hex, text: hex, secondary: hex.nullable(), accent: hex.nullable() }),
 });

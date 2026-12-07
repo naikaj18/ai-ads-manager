@@ -60,10 +60,13 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
     const format = text("format") as Format;
     const relook = look !== latest.look;
     const reformat = format !== latest.format;
-    if (!feedback && !Object.keys(changed).length && !repriced && !relook && !reformat) return setError("Change the copy, price, background or format, or write what to change.");
+    const offer = text("offer");
+    const reoffered = offer !== (latest.copy.offer ?? "");
+    if (!feedback && !Object.keys(changed).length && !repriced && !relook && !reformat && !reoffered)
+      return setError("Change the copy, price, offer, background or format, or write what to change.");
     start(async () => {
       try {
-        await refineAd(ad.id, { feedback, copy: changed, ...(repriced && { price }), ...(relook && { look }), ...(reformat && { format }) });
+        await refineAd(ad.id, { feedback, copy: changed, ...(repriced && { price }), ...(relook && { look }), ...(reformat && { format }), ...(reoffered && { offer }) });
         setChips([]);
         setError(null);
       } catch {
@@ -183,6 +186,10 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
                 <input name="was" defaultValue={latest?.price?.was ?? ""} disabled={working} maxLength={16} className={field} />
               </label>
             </div>
+            <label className="block space-y-1 text-sm">
+              Offer <span className="text-subtle">(optional, shown in a badge)</span>
+              <input name="offer" defaultValue={latest?.copy.offer ?? ""} disabled={working} maxLength={32} placeholder="e.g. 20% off with code JOY20" className={field} />
+            </label>
             <div className="space-y-1 text-sm">
               Background
               <OptionPicker label="Background" options={LOOKS} name="look" defaultValue={latest?.look ?? "scene"} disabled={working} />

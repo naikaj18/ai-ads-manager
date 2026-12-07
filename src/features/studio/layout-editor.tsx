@@ -2,7 +2,7 @@
 import { useEffect, useId, useState, useTransition, type PointerEvent } from "react";
 import { readableOn } from "@/core/color";
 import { same } from "@/core/same";
-import { CARD_BLUR, frameOf, PORTRAIT_BLUR, productBox, type Box, type Layers, type Part, type Spot } from "@/features/composer/layers";
+import { blurOf, FOCUS_SHARP, focusOf, frameOf, MAX_BLUR, productBox, type Box, type Layers, type Part, type Spot } from "@/features/composer/layers";
 import { fontNames, Overlay } from "@/features/composer/overlay";
 import { layoutOf, refineAd } from "./actions";
 
@@ -52,10 +52,12 @@ export function LayoutEditor({ adId, variantId, onClose }: Props) {
   const k = Math.min(VIEW.w / f.w, VIEW.h / f.h);
   const photo = l.background.look === "photo";
   const kind = photo ? "card" : l.product?.kind;
-  const blur = kind === "card" ? CARD_BLUR : kind === "cutout" && l.product?.bleed ? PORTRAIT_BLUR : 0;
   const productSrc = photo ? data.background : data.product;
   const auto = l.product && kind && natural ? productBox({ ...l.product, kind }, natural, l.copy, f) : null;
   const box = l.place?.product ?? l.product?.box ?? auto;
+  const blur = blurOf(l);
+  const focus = box && focusOf(l, box);
+  const plain = l.background.look === "plain" || (photo && l.product?.kind === "cutout");
   const repaints = !!l.background.grounded && !!l.place?.product && !same(l.place.product, l.product?.box);
 
   /** Where a part is now, in frame pixels: the button row is measured by its tag and button, not its full-width row. */
@@ -107,7 +109,7 @@ export function LayoutEditor({ adId, variantId, onClose }: Props) {
     start(async () => {
       try {
         const keys = (Object.keys(COLORS) as (keyof typeof COLORS)[]).filter((c) => l.style[c] !== data.layers.style[c]);
-        await refineAd(adId, { place: l.place ?? null, colors: Object.fromEntries(keys.map((c) => [c, l.style[c]])) });
+        await refineAd(adId, { place: l.place ?? null, colors: Object.fromEntries(keys.map((c) => [c, l.style[c]])), ...(blur !== blurOf(data.layers) && { blur }) });
         onClose();
       } catch {
         setError("That didn't save. Try again.");
@@ -143,8 +145,21 @@ export function LayoutEditor({ adId, variantId, onClose }: Props) {
           {photo && l.product?.kind === "cutout" ? (
             <div className="absolute inset-0" style={{ background: `linear-gradient(${l.background.color}8c, ${l.background.color}), #ffffff` }} />
           ) : (
-            // A framed photo, or a model running off the bottom, sits on a blurred copy of the scene, as in the PNG.
-            <img src={data.background} alt="" className={`absolute inset-0 size-full object-cover ${blur ? "scale-110" : ""}`} style={{ filter: blur ? `blur(${blur}px)` : undefined }} />
+            // The scene, and on top its blurred copy, faded out around the product's focus as in the PNG.
+            <>
+              <img src={data.background} alt="" className="absolute inset-0 size-full object-cover" />
+              {blur > 0 && (
+                <img
+                  src={data.background}
+                  alt=""
+                  className="absolute inset-0 size-full object-cover"
+                  style={{
+                    filter: `blur(${blur}px)`,
+                    maskImage: focus ? `radial-gradient(${focus.rx}px ${focus.ry}px at ${focus.cx}px ${focus.cy}px, transparent ${FOCUS_SHARP * 100}%, black 100%)` : undefined,
+                  }}
+                />
+              )}
+            </>
           )}
           {l.product && productSrc && (
             <img
@@ -208,6 +223,21 @@ export function LayoutEditor({ adId, variantId, onClose }: Props) {
           />
           <span className="w-12 text-right text-subtle tabular-nums">{Math.round(scaleOf(selected) * 100)}%</span>
         </label>
+        {!plain && (
+          <label className="flex items-center gap-3">
+            <span className="w-28 shrink-0">Background blur</span>
+            <input
+              type="range"
+              min={0}
+              max={MAX_BLUR}
+              step={1}
+              value={blur}
+              onChange={(e) => setL({ ...l, background: { ...l.background, blur: Number(e.target.value) } })}
+              className="w-full accent-signal"
+            />
+            <span className="w-12 text-right text-subtle tabular-nums">{blur ? blur : "Sharp"}</span>
+          </label>
+        )}
         <div className="flex flex-wrap gap-4">
           {(Object.keys(COLORS) as (keyof typeof COLORS)[]).map((c) => (
             <label key={c} className="flex items-center gap-2">

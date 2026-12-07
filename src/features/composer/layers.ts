@@ -4,9 +4,16 @@ import { same } from "@/core/same";
 
 /** Space between the last line of copy and the top of the product. */
 export const TEXT_GAP = 40;
-/** Blur of the scene behind a framed photo (atmosphere), and behind a model running off the bottom (a portrait's depth of field). */
+/**
+ * Default blur of the scene (Gaussian sigma, frame pixels): behind a framed photo (atmosphere), behind a model running off
+ * the bottom (a portrait's depth of field), and beyond a product standing in the scene (the ground it stands on stays sharp).
+ */
 export const CARD_BLUR = 24;
 export const PORTRAIT_BLUR = 10;
+export const SCENE_BLUR = 12;
+export const MAX_BLUR = 30;
+/** Inside this share of the focus ellipse the scene is fully sharp; it blurs out toward the edge. */
+export const FOCUS_SHARP = 0.45;
 
 /** Where the ad runs. */
 export type Format = "interstitial" | "story" | "feed" | "landscape";
@@ -145,7 +152,7 @@ export interface Layers {
    * Grounded: painted around the product, so the scene carries its shadow and light, and the product must stay in
    * the box it was painted in. A store photo is both the backdrop (blurred) and the product card.
    */
-  background: { prompt: string; path: string | null; color: string; grounded?: boolean; look?: Look };
+  background: { prompt: string; path: string | null; color: string; grounded?: boolean; look?: Look; blur?: number };
   /**
    * 2 + 3. The store's own photo, cut out or shown as a card, and where it sits once placed. Null for a brand ad.
    * Bleed: the photo cuts the product off (a model cropped at the thighs), so it runs off the bottom of the ad.
@@ -153,8 +160,8 @@ export interface Layers {
   product: { path: string; kind: "cutout" | "card"; scale: number; box?: Box; bleed?: boolean } | null;
   /** 4. The brand's own logo file; its name when there is none. */
   logo: { path: string | null; name: string };
-  /** 5 + 6. Headline, description and button, drawn in code. */
-  copy: { headline: string; description: string; cta: string };
+  /** 5 + 6. Headline, description and button, drawn in code. The offer is the marketer's, shown in a badge above the headline. */
+  copy: { headline: string; description: string; cta: string; offer?: string };
   /** Only from real store prices: never invented. */
   price: { now: string; was: string | null } | null;
   /** Ink: a text color the marketer chose; otherwise it is picked from the pixels behind the copy. */
@@ -172,6 +179,7 @@ export interface Copy {
   description: string;
   cta: string;
   scene: string;
+  offer?: string;
 }
 
 interface Price {
@@ -205,7 +213,7 @@ export function planLayers(
     background: { prompt: copy.scene, path: null, color: c?.background ?? "#f8f7f4", look: look === "photo" && !product?.hero ? "scene" : look },
     product: product?.hero ? { path: product.hero.path, kind: product.hero.kind, scale: 1, bleed: product.hero.bleed } : null,
     logo: { path: logoPath, name: kit.name?.value ?? "" },
-    copy: { headline: copy.headline, description: copy.description, cta: copy.cta },
+    copy: { headline: copy.headline, description: copy.description, cta: copy.cta, ...(copy.offer && { offer: copy.offer }) },
     price: product ? priceTag(product) : null,
     style: { heading: kit.fonts?.value?.heading ?? "Inter", body: kit.fonts?.value?.body ?? "Inter", cta, ctaText: readableOn(cta) },
     locked: { headline: false, description: false, cta: false },
@@ -246,7 +254,25 @@ export function headlineSize(text: string, f: Frame = INTERSTITIAL) {
 export function textBottom(copy: Layers["copy"], f: Frame = INTERSTITIAL) {
   const size = headlineSize(copy.headline, f);
   const descLines = copy.description ? Math.ceil((copy.description.length * f.body * 0.5) / f.textW) : 0;
-  return f.textTop + headlineLines(copy.headline, size, f) * size + (descLines ? Math.round(f.body * 0.67) + descLines * Math.round(f.body * 1.24) : 0);
+  const offer = copy.offer ? offerBadge(f).height + offerBadge(f).gap : 0;
+  return f.textTop + offer + headlineLines(copy.headline, size, f) * size + (descLines ? Math.round(f.body * 0.67) + descLines * Math.round(f.body * 1.24) : 0);
+}
+
+/** The offer badge above the headline, sized by the format's body text. */
+export const offerBadge = (f: Frame) => ({ height: Math.round(f.body * 1.4), gap: Math.round(f.body * 0.6), font: Math.round(f.body * 0.8) });
+
+/** The scene's blur: the marketer's, otherwise the default for how the product sits in it. A brand color or a brand ad stays sharp. */
+export function blurOf(l: Layers) {
+  if (l.background.blur !== undefined) return l.background.blur;
+  if (l.background.look === "photo") return l.product?.kind === "cutout" ? 0 : CARD_BLUR;
+  if (l.background.look === "plain" || !l.product) return 0;
+  return l.product.kind === "card" ? CARD_BLUR : l.product.bleed ? PORTRAIT_BLUR : SCENE_BLUR;
+}
+
+/** Where the scene stays sharp: the ground around a product standing in it. None for a card or a model running off the bottom. */
+export function focusOf(l: Layers, box: Box) {
+  if (l.background.look !== "scene" || l.product?.kind !== "cutout" || l.product.bleed) return null;
+  return { cx: box.left + box.width / 2, cy: box.top + box.height, rx: box.width * 0.9, ry: box.height * 0.45 };
 }
 
 /**

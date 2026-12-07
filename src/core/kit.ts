@@ -12,6 +12,12 @@ export type Kit = {
   valueProp: Field<string>;
   voice: Field<string>;
   audience: Field<string>;
+  /** The brand's own line, as on its site. */
+  tagline: Field<string>;
+  /** Facts the site states (guarantees, origin, ratings), one per line: copy may use these and no others. */
+  proof: Field<string>;
+  /** Promotions and perks the site advertises now, one per line: suggested for a seasonal offer, never added on their own. */
+  offers: Field<string>;
 };
 
 export const field = <T>(value: T | null | undefined, source: Source, evidence?: string | null): Field<T> => ({
@@ -21,10 +27,10 @@ export const field = <T>(value: T | null | undefined, source: Source, evidence?:
   evidence: evidence ?? null,
 });
 
-/** A fresh research run never overwrites what the user locked. */
+/** A fresh research run never overwrites what the user locked, nor erases what an earlier run found (a step can fail). */
 export function mergeKit(prev: Partial<Kit>, next: Kit): Kit {
   const keys = Object.keys(next) as (keyof Kit)[];
-  return Object.fromEntries(keys.map((k) => [k, prev[k]?.locked ? prev[k] : next[k]])) as Kit;
+  return Object.fromEntries(keys.map((k) => [k, prev[k]?.locked || (next[k].value === null && prev[k]?.value) ? prev[k] : next[k]])) as Kit;
 }
 
 export function completeness(kit: Kit, products: { images: unknown[] }[]) {

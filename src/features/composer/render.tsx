@@ -5,7 +5,7 @@ import sharp, { type OverlayOptions } from "sharp";
 import { luminance } from "@/core/color";
 import { plainBackground } from "@/features/image/background";
 import { loadFont } from "./fonts";
-import { CARD_BLUR, copyBlock, frameOf, PORTRAIT_BLUR, productBox, type Box, type Frame, type Layers } from "./layers";
+import { blurOf, copyBlock, FOCUS_SHARP, focusOf, frameOf, productBox, type Box, type Frame, type Layers } from "./layers";
 import { Overlay } from "./overlay";
 
 /** Below this contrast with the ink, a pixel behind the copy is a problem (WCAG AA for body text). */
@@ -72,6 +72,12 @@ function shadow(kind: "cutout" | "card", b: Box, f: Frame) {
   );
 }
 
+/** Where the blurred copy of the scene shows: transparent around the focus, opaque beyond it (the editor draws the same gradient in CSS). */
+const focusMask = ({ cx, cy, rx, ry }: NonNullable<ReturnType<typeof focusOf>>, f: Frame) =>
+  Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${f.w}" height="${f.h}"><defs><radialGradient id="g" gradientUnits="userSpaceOnUse" cx="${cx}" cy="${cy}" r="${rx}" gradientTransform="translate(${cx} ${cy}) scale(1 ${ry / rx}) translate(${-cx} ${-cy})"><stop offset="${FOCUS_SHARP}" stop-opacity="0"/><stop offset="1" stop-opacity="1"/></radialGradient></defs><rect width="100%" height="100%" fill="url(#g)"/></svg>`,
+  );
+
 const rounded = (png: Buffer, w: number, h: number) =>
   sharp(png)
     .composite([{ input: Buffer.from(`<svg width="${w}" height="${h}"><rect width="${w}" height="${h}" rx="36" fill="#fff"/></svg>`), blend: "dest-in" }])
@@ -101,10 +107,21 @@ export async function render(l: Layers, a: { background: Buffer; product: Buffer
   const bleed = kind === "cutout" && !!l.product?.bleed;
   const productImage = photo ? a.background : a.product;
   const backdrop = photo && l.product?.kind === "cutout" ? await plainBackground(l.background.color, f) : a.background;
-  const cover = sharp(backdrop).resize(f.w, f.h, { fit: "cover" });
-  // A framed photo brings its own backdrop: blurred, the scene becomes atmosphere instead of a second photo competing with it.
-  // A model running off the bottom stands in front of it, as in a portrait: the scene a little out of focus.
-  const bg = await (kind === "card" ? cover.blur(CARD_BLUR) : bleed ? cover.blur(PORTRAIT_BLUR) : cover).png().toBuffer();
+  const scene = await sharp(backdrop).resize(f.w, f.h, { fit: "cover" }).png().toBuffer();
+  const size = productImage && (await sharp(productImage).metadata());
+  const box = l.product && kind && size ? (l.place?.product ?? l.product.box ?? productBox({ ...l.product, kind }, { width: size.width ?? 1, height: size.height ?? 1 }, l.copy, f)) : null;
+  // A framed photo's backdrop becomes atmosphere, a portrait's background goes soft, and a scene blurs beyond the ground the product stands on.
+  const sigma = blurOf(l);
+  const focus = box && focusOf(l, box);
+  const blurred = sigma ? sharp(scene).blur(sigma) : null;
+  const bg = !blurred
+    ? scene
+    : focus
+      ? await sharp(scene)
+          .composite([{ input: await blurred.ensureAlpha().composite([{ input: focusMask(focus, f), blend: "dest-in" }]).png().toBuffer() }])
+          .png()
+          .toBuffer()
+      : await blurred.png().toBuffer();
   const c = copyBlock(l);
   const behind = await lums(bg, within({ left: c.x, top: c.y - 20, width: c.width, height: c.bottom - c.y + 40 }, f));
   const mean = behind.reduce((sum, v) => sum + v, 0) / behind.length;
@@ -113,9 +130,7 @@ export async function render(l: Layers, a: { background: Buffer; product: Buffer
   const lost = behind.filter((v) => contrast(v, inkLum) < MIN_CONTRAST).length / behind.length;
   const out: OverlayOptions[] = lost > MAX_LOST ? [{ input: scrim(inkLum > 0.5, f, f.layout === "side" ? c.x + c.width : c.bottom) }] : [];
 
-  if (l.product && kind && productImage) {
-    const { width = 1, height = 1 } = await sharp(productImage).metadata();
-    const box = l.place?.product ?? l.product.box ?? productBox({ ...l.product, kind }, { width, height }, l.copy, f);
+  if (kind && productImage && box) {
     const img = await sharp(productImage).resize(box.width, box.height).png().toBuffer();
     // A grounded scene already has the product's real shadow.
     if (!l.background.grounded && !bleed) out.push({ input: shadow(kind, box, f) });

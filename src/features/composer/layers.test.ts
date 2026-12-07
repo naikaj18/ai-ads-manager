@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fitsScene, FRAMES, headlineSize, planLayers, priceTag, productBox, textBottom, tidyHeadline, type Layers } from "./layers";
+import { blurOf, CARD_BLUR, fitsScene, focusOf, FRAMES, headlineSize, offerBadge, planLayers, priceTag, productBox, SCENE_BLUR, textBottom, tidyHeadline, type Layers } from "./layers";
 
 describe("priceTag", () => {
   it("shows the was-price only for a real discount", () => {
@@ -80,9 +80,34 @@ describe("fitsScene", () => {
     expect(fitsScene({ ...painted, place: { product: product.box, copy: { x: 72, y: 900, scale: 1.4 } } }, painted)).toBe(true);
   });
 
+  it("keeps the scene when an offer badge still clears the product, repaints when it pushes the copy into it", () => {
+    expect(textBottom({ ...copy, offer: "20% off" })).toBe(textBottom(copy) + offerBadge(FRAMES.interstitial).height + offerBadge(FRAMES.interstitial).gap);
+    const tight = { ...painted, product: { ...product, box: { ...product.box, top: textBottom(copy) + 40 } } };
+    expect(fitsScene({ ...tight, copy: { ...copy, offer: "20% off" } }, tight)).toBe(false);
+  });
+
   it("always fits a scene painted without the product", () => {
     const loose = { ...painted, background: { ...painted.background, grounded: false } };
     expect(fitsScene({ ...loose, product: { ...product, scale: 1.2 } }, loose)).toBe(true);
+  });
+});
+
+describe("blurOf and focusOf", () => {
+  const product = { path: "p", kind: "cutout" as const, scale: 1 };
+  const scene = { background: { prompt: "", path: "s", color: "#fff", look: "scene" as const, grounded: true }, product } as Layers;
+  const box = { left: 100, top: 800, width: 400, height: 600 };
+
+  it("blurs a scene by default, a framed photo more, a brand-color ad never, and the marketer's value wins", () => {
+    expect(blurOf(scene)).toBe(SCENE_BLUR);
+    expect(blurOf({ ...scene, product: { ...product, kind: "card" } })).toBe(CARD_BLUR);
+    expect(blurOf({ ...scene, background: { ...scene.background, look: "plain" } })).toBe(0);
+    expect(blurOf({ ...scene, background: { ...scene.background, blur: 0 } })).toBe(0);
+  });
+
+  it("keeps the ground under a standing cut-out sharp, and only there", () => {
+    expect(focusOf(scene, box)).toEqual({ cx: 300, cy: 1400, rx: 360, ry: 270 });
+    expect(focusOf({ ...scene, product: { ...product, bleed: true } }, box)).toBeNull();
+    expect(focusOf({ ...scene, product: { ...product, kind: "card" } }, box)).toBeNull();
   });
 });
 

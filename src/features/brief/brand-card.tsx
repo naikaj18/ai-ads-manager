@@ -15,6 +15,9 @@ const ROWS = [
   ["voice", "Voice"],
   ["audience", "Audience"],
   ["valueProp", "Value"],
+  ["tagline", "Tagline"],
+  ["proof", "Proof points"],
+  ["offers", "Offers on your site"],
 ] as const;
 
 /** What research found, marked as found on the site or inferred by AI. Anything edited here becomes the marketer's and is never overwritten. */
@@ -33,6 +36,9 @@ export function BrandCard({ brandId, kit }: { brandId: string; kit: Partial<Kit>
       valueProp: s("valueProp"),
       voice: s("voice"),
       audience: s("audience"),
+      tagline: s("tagline"),
+      proof: s("proof"),
+      offers: s("offers"),
       colors: { primary: s("primary"), background: s("background"), text: s("text"), secondary: c?.secondary ?? null, accent: c?.accent ?? null },
     };
     start(async () => {
@@ -111,12 +117,22 @@ export function BrandCard({ brandId, kit }: { brandId: string; kit: Partial<Kit>
             {ROWS.map(([k, label]) => (
               <div key={k} className="grid gap-1 py-3 sm:grid-cols-[120px_1fr_auto] sm:gap-4">
                 <dt className="text-sm text-subtle">{label}</dt>
-                <dd>{kit[k]?.value ?? "—"}</dd>
+                <dd className="whitespace-pre-line">{kit[k]?.value || "—"}</dd>
                 <dd>
                   <Tag f={kit[k]} />
                 </dd>
               </div>
             ))}
+            <div className="grid gap-1 py-3 sm:grid-cols-[120px_1fr_auto] sm:gap-4">
+              <dt className="text-sm text-subtle">Fonts</dt>
+              <dd>
+                {kit.fonts?.value ? `${kit.fonts.value.heading} / ${kit.fonts.value.body}` : "Inter (no brand font found)"}
+                {kit.fonts?.evidence && <span className="block text-sm text-subtle">{kit.fonts.evidence}</span>}
+              </dd>
+              <dd>
+                <Tag f={kit.fonts} />
+              </dd>
+            </div>
           </dl>
         </>
       )}

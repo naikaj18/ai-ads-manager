@@ -1,5 +1,5 @@
 import type { HTMLAttributes } from "react";
-import { copyBlock, headlineSize, type Frame, type Layers, type Part } from "./layers";
+import { copyBlock, headlineSize, offerBadge, type Frame, type Layers, type Part } from "./layers";
 
 /** "Exo2" → ["Exo2", "Exo 2"]: brand fonts are often reported by their CSS name. */
 export const fontNames = (family: string) => [...new Set([family, family.replace(/([a-z])([A-Z0-9])/g, "$1 $2").replace(/-/g, " ")])];
@@ -30,6 +30,7 @@ export function Overlay({ l, f, ink, logo, plate, fonts, bind }: Props) {
   const s = cta?.scale ?? 1;
   const h = f.cta.h * s;
   const font = f.cta.font * s;
+  const badge = offerBadge(f);
   return (
     <div style={{ width: f.w, height: f.h, display: "flex", position: "relative" }}>
       <div
@@ -52,6 +53,29 @@ export function Overlay({ l, f, ink, logo, plate, fonts, bind }: Props) {
         )}
       </div>
       <div {...bind?.("copy")} style={{ position: "absolute", left: c.x, top: c.y, width: c.width, display: "flex", flexDirection: "column", color: ink }}>
+        {l.copy.offer && (
+          <div
+            style={{
+              display: "flex",
+              alignSelf: "flex-start",
+              alignItems: "center",
+              height: badge.height * c.scale,
+              marginBottom: badge.gap * c.scale,
+              padding: `0 ${Math.round(badge.font * 0.8) * c.scale}px`,
+              borderRadius: badge.height,
+              background: l.style.cta,
+              color: l.style.ctaText,
+              fontFamily: fonts.heading,
+              fontWeight: 800,
+              fontSize: badge.font * c.scale,
+              letterSpacing: Math.round(badge.font * 0.06) * c.scale,
+              textTransform: "uppercase",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {l.copy.offer}
+          </div>
+        )}
         <div
           style={{
             fontFamily: fonts.heading,

@@ -7,9 +7,9 @@ import { productsFormat, scrape, type Branding, type Page } from "@/adapters/fir
 import { safeFetch } from "@/adapters/safe-fetch";
 import { fetchShopify } from "@/adapters/shopify";
 import type { StoreProduct } from "@/core/catalog";
-import { completeness, field, mergeKit, type Kit } from "@/core/kit";
+import { completeness, field, mergeKit, type Field, type Fonts, type Kit } from "@/core/kit";
 import { draftCampaign } from "@/features/brief";
-import { extractProfile, type Profile } from "./extract";
+import { extractProfile, freeFonts, type Profile } from "./extract";
 
 const CACHE_MS = 24 * 3600_000;
 
@@ -100,12 +100,19 @@ async function pickLogo(b?: Branding) {
   return null;
 }
 
-function buildKit(raw: Raw, p: Profile | null, logo: string | null): Kit {
+function brandFonts(b?: Branding) {
+  const font = (role: string) => b?.fonts?.find((f) => f.role === role)?.family;
+  const heading = font("heading") ?? font("body");
+  return heading ? { heading, body: font("body") ?? heading } : null;
+}
+
+/** The model is asked for a few short items; a longer list or line is cut here, not trusted. */
+const lines = (items: string[] | undefined, n: number) => (items?.length ? items.slice(0, n).map((s) => s.trim().slice(0, 60)).join("\n") : null);
+
+function buildKit(raw: Raw, p: Profile | null, logo: string | null, fonts: Field<Fonts>): Kit {
   const b = raw.page?.branding;
   const hex = (c?: string) => (c && /^#[0-9a-f]{3,8}$/i.test(c) ? c : null);
   const primary = hex(b?.colors?.primary);
-  const font = (role: string) => b?.fonts?.find((f) => f.role === role)?.family;
-  const heading = font("heading") ?? font("body");
   return {
     name: field(b?.brandName ?? raw.shopify?.meta.name ?? raw.page?.metadata?.title, "scraped"),
     logo: field(logo, "scraped"),
@@ -119,11 +126,14 @@ function buildKit(raw: Raw, p: Profile | null, logo: string | null): Kit {
       } : null,
       "scraped",
     ),
-    fonts: field(heading ? { heading, body: font("body") ?? heading } : null, "scraped"),
+    fonts,
     category: field(p?.category, "inferred"),
     valueProp: field(p?.valueProp, "inferred", p?.evidence.valueProp),
     voice: field(p?.voice, "inferred", p?.evidence.voice),
     audience: field(p?.audience, "inferred", p?.evidence.audience),
+    tagline: field(p?.tagline, "scraped"),
+    proof: field(lines(p?.proof, 4), "scraped"),
+    offers: field(lines(p?.offers, 3), "scraped"),
   };
 }
 
@@ -143,8 +153,8 @@ export async function research(db: SupabaseClient<Database>, brand: BrandRow) {
   try {
     await step(0);
     const raw = await collectCached(brand.domain, brand.url);
-    const logo = await pickLogo(raw.page?.branding);
-    let kit = mergeKit(brand.kit as Partial<Kit>, buildKit(raw, null, logo));
+    const [logo, fonts] = await Promise.all([pickLogo(raw.page?.branding), freeFonts(brandFonts(raw.page?.branding))]);
+    let kit = mergeKit(brand.kit as Partial<Kit>, buildKit(raw, null, logo, fonts));
     await step(2, { kit: kit as unknown as NonNullable<Json> });
     // Products the store no longer lists (or listed under another id) drop out of suggestions and search; campaigns keep theirs.
     if (raw.products.length) {
@@ -183,7 +193,7 @@ export async function research(db: SupabaseClient<Database>, brand: BrandRow) {
       console.error("profile extraction failed", e);
       return null;
     });
-    kit = mergeKit(brand.kit as Partial<Kit>, buildKit(raw, profile, logo));
+    kit = mergeKit(brand.kit as Partial<Kit>, buildKit(raw, profile, logo, fonts));
     await step(4, { kit: kit as unknown as NonNullable<Json>, insight: profile?.insight ?? null, report: completeness(kit, raw.products) });
     await draftCampaign(db, { id: brand.id, kit: kit as unknown as NonNullable<Json> }).catch((e) => console.error("brief failed", brand.domain, e));
     await step(5, { status: "ready", error: null });

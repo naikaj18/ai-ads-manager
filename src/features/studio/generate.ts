@@ -10,7 +10,7 @@ import type { ProductImage } from "@/core/catalog";
 import type { Kit } from "@/core/kit";
 import type { Angle, Brief } from "@/features/brief";
 import { same } from "@/core/same";
-import { fitsScene, FRAMES, frameOf, LOOKS, planLayers, productBox, type Format, type Layers, type Look } from "@/features/composer/layers";
+import { blurOf, fitsScene, FRAMES, frameOf, LOOKS, planLayers, productBox, type Format, type Layers, type Look } from "@/features/composer/layers";
 import { render } from "@/features/composer/render";
 import { aroundPrompt, backgroundPrompt, paintAround, paintBackground, plainBackground } from "@/features/image/background";
 import { critique } from "@/features/image/critic";
@@ -150,7 +150,8 @@ export async function createAds(supabase: Db, campaignId: string, look: Look = "
     p ? ((p.hero as Hero | null) ?? findHero(supabase, p).catch(() => null)) : null,
     ensureLogo(supabase, c.workspace_id, c.brand_id, kit.logo?.value),
   ]);
-  const angles = (c.brief as unknown as Brief).angles;
+  const { angles, moment } = c.brief as unknown as Brief;
+  const offer = moment?.offer;
   const { data: ads, error: adsError } = await supabase
     .from("ads")
     .insert(angles.map((angle) => ({ campaign_id: c.id, product_id: p?.id ?? null, angle: angle as unknown as NonNullable<Json> })))
@@ -161,7 +162,7 @@ export async function createAds(supabase: Db, campaignId: string, look: Look = "
     .insert(
       ads.map((ad) => ({
         ad_id: ad.id,
-        layers: asJson(planLayers(kit, ad.angle as unknown as Angle, p ? { ...p, hero } : null, logo, look, format)),
+        layers: asJson(planLayers(kit, { ...(ad.angle as unknown as Angle), offer: offer ?? undefined }, p ? { ...p, hero } : null, logo, look, format)),
         change_summary: "First version",
       })),
     )
@@ -216,6 +217,10 @@ export interface Refinement {
   /** From the layout editor; null puts every part back where the format puts it. */
   place?: Layers["place"] | null;
   colors?: Partial<Pick<Layers["style"], "ink" | "cta" | "ctaText">>;
+  /** The scene's blur from the editor. */
+  blur?: number;
+  /** Typed by the marketer; empty removes the badge. */
+  offer?: string;
 }
 
 /**
@@ -223,7 +228,7 @@ export interface Refinement {
  * rewrites copy, background brief and product size; only a changed look, a resized product or copy that would run
  * into a product the scene was painted around paints a new background.
  */
-export async function refine(supabase: Db, adId: string, { feedback, copy = {}, price, look, format, place, colors = {} }: Refinement) {
+export async function refine(supabase: Db, adId: string, { feedback, copy = {}, price, look, format, place, colors = {}, blur, offer }: Refinement) {
   const parent = await newest(supabase, adId, true);
   const edited = (Object.keys(copy) as (keyof Layers["copy"])[]).filter((k) => copy[k] && copy[k] !== parent.layers.copy[k]);
   const repriced = price !== undefined && !same(price, parent.layers.price);
@@ -232,15 +237,17 @@ export async function refine(supabase: Db, adId: string, { feedback, copy = {}, 
   const relook = relooked || reformatted;
   const placed = place !== undefined && !same(place, parent.layers.place);
   const recolored = (Object.keys(colors) as (keyof typeof colors)[]).some((k) => colors[k] !== parent.layers.style[k]);
+  const reblurred = blur !== undefined && blur !== blurOf(parent.layers);
+  const reoffered = offer !== undefined && offer !== (parent.layers.copy.offer ?? "");
   const box = place?.product;
   const f = FRAMES[format ?? parent.layers.format ?? "interstitial"];
   if (box && (box.left < 0 || box.top < 0 || box.left + box.width > f.w || box.top + box.height > f.h)) throw new Error("The product must stay inside the ad.");
   let layers: Layers = {
     ...parent.layers,
-    copy: { ...parent.layers.copy, ...Object.fromEntries(edited.map((k) => [k, copy[k]])) },
+    copy: { ...parent.layers.copy, ...Object.fromEntries(edited.map((k) => [k, copy[k]])), offer: reoffered ? offer || undefined : parent.layers.copy.offer },
     locked: { ...parent.layers.locked, ...Object.fromEntries(edited.map((k) => [k, true])) },
     price: repriced ? price! : parent.layers.price,
-    background: { ...parent.layers.background, look: look ?? parent.layers.background.look },
+    background: { ...parent.layers.background, look: look ?? parent.layers.background.look, ...(reblurred && { blur }) },
     format: format ?? parent.layers.format,
     // Placements belong to one format's frame.
     place: reformatted ? undefined : placed ? (place ?? undefined) : parent.layers.place,
@@ -253,18 +260,28 @@ export async function refine(supabase: Db, adId: string, { feedback, copy = {}, 
     ...(reformatted ? [`Format: ${FRAMES[format!].label}`] : []),
     ...(placed ? [place ? "Your layout" : "Layout reset"] : []),
     ...(recolored ? ["Your colors"] : []),
+    ...(reblurred ? [blur ? `Background blur ${blur}` : "Sharp background"] : []),
+    ...(reoffered ? [offer ? "Your offer" : "Offer removed"] : []),
   ];
   if (!feedback) {
     if (!typed.length) return;
     await (!relook && fitsScene(layers, parent.layers) ? redraw : repaint)(supabase, parent, layers, typed.join("\n"));
-    const fields = [...edited, ...(repriced ? ["price"] : []), ...(relook ? ["look"] : []), ...(placed ? ["layout"] : []), ...(recolored ? ["colors"] : [])];
+    const fields = [
+      ...edited,
+      ...(repriced ? ["price"] : []),
+      ...(relook ? ["look"] : []),
+      ...(placed ? ["layout"] : []),
+      ...(recolored ? ["colors"] : []),
+      ...(reblurred ? ["blur"] : []),
+      ...(reoffered ? ["offer"] : []),
+    ];
     return track(supabase, "copy_edited", { adId, fields });
   }
   await supabase.from("feedback").insert({ variant_id: parent.id, text: feedback });
   const r = await revise(layers, await feedbackFor(supabase, adId), parent.kit.voice?.value ?? null);
   layers = {
     ...layers,
-    copy: { headline: r.headline, description: r.description, cta: r.cta },
+    copy: { ...layers.copy, headline: r.headline, description: r.description, cta: r.cta },
     price: r.price,
     background: { ...layers.background, prompt: r.scene },
     product: layers.product && { ...layers.product, scale: r.productScale },

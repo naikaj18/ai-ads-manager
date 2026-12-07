@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { db } from "@/adapters/db/server";
+import { upcomingMoment } from "@/core/season";
 import type { ProductImage } from "@/core/catalog";
 import type { Kit } from "@/core/kit";
 import { LiveRefresh } from "@/components/live-refresh";
@@ -74,7 +75,11 @@ async function Discover({ params }: { params: Promise<{ id: string }> }) {
   return (
     <>
       <Stepper at="Create" />
-      <BriefView brandId={brand.id} storeUrl={brand.url} campaignId={campaign.id} kit={kit} brief={brief} products={products} selected={campaign.product_id} types={types} />
+      <BriefView
+        brandId={brand.id}
+        storeUrl={brand.url}
+        season={upcomingMoment(new Date())}
+        campaignId={campaign.id} kit={kit} brief={brief} products={products} selected={campaign.product_id} types={types} />
     </>
   );
 }

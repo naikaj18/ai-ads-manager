@@ -1,4 +1,5 @@
 import type { Kit } from "@/core/kit";
+import type { Moment } from "@/core/season";
 import { retryResearch } from "@/features/research/actions";
 import type { Brief } from ".";
 import { BrandCard } from "./brand-card";
@@ -6,6 +7,7 @@ import { BriefActions } from "./brief-actions";
 import type { Candidate } from "./candidate";
 import { CatalogBrowser } from "./catalog-browser";
 import { ProductChooser } from "./product-chooser";
+import { SeasonOption } from "./season-option";
 
 interface Props {
   brandId: string;
@@ -18,10 +20,12 @@ interface Props {
   selected: string | null;
   /** Product types with their counts. */
   types: [string, number][];
+  /** The seasonal moment ahead, if one is near. */
+  season: Moment | null;
 }
 
 /** The first checkpoint: the agent pitches, the marketer adjusts or approves. Nothing is generated before this. */
-export function BriefView({ brandId, storeUrl, campaignId, kit, brief, products, selected, types }: Props) {
+export function BriefView({ brandId, storeUrl, campaignId, kit, brief, products, selected, types, season }: Props) {
   return (
     <div className="space-y-12">
       <header className="space-y-3">
@@ -50,6 +54,7 @@ export function BriefView({ brandId, storeUrl, campaignId, kit, brief, products,
           </div>
         </section>
       )}
+      <SeasonOption campaignId={campaignId} upcoming={season} active={brief.moment} suggestions={kit.offers?.value?.split("\n").filter(Boolean) ?? []} />
       <section className="space-y-4">
         <div className="flex items-baseline justify-between">
           <h2 className="text-sm font-medium">

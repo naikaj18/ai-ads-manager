@@ -10,6 +10,9 @@ const kit = (overrides: Partial<Kit> = {}): Kit => ({
   valueProp: field("Stop dropping your phone", "inferred"),
   voice: field("Playful", "inferred"),
   audience: field("Phone users", "inferred"),
+  tagline: field("Never drop your phone", "scraped"),
+  proof: field("Lifetime warranty", "scraped"),
+  offers: field("Free shipping over $50", "scraped"),
   ...overrides,
 });
 
@@ -19,6 +22,11 @@ describe("mergeKit", () => {
     const merged = mergeKit(prev, kit());
     expect(merged.voice.value).toBe("Bold");
     expect(merged.name.value).toBe("Loopy");
+  });
+
+  test("keeps what an earlier run found when this run finds nothing", () => {
+    const merged = mergeKit({ voice: field("Bold", "inferred") }, kit({ voice: field<string>(null, "inferred") }));
+    expect(merged.voice.value).toBe("Bold");
   });
 });
 
