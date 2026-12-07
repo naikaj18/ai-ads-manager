@@ -164,12 +164,12 @@ export interface Layers {
   copy: { headline: string; description: string; cta: string; offer?: string };
   /** Only from real store prices: never invented. */
   price: { now: string; was: string | null } | null;
-  /** Ink: a text color the marketer chose; otherwise it is picked from the pixels behind the copy. */
-  style: { heading: string; body: string; cta: string; ctaText: string; ink?: string };
+  /** Ink and logoInk (the brand's name, when there is no logo file): colors the marketer chose; otherwise each is picked from the pixels behind it. */
+  style: { heading: string; body: string; cta: string; ctaText: string; ink?: string; logoInk?: string };
   /** Where the marketer moved things in the editor. A part not here sits where the format puts it. */
   place?: Partial<Record<Part, Spot>> & { product?: Box };
   /** What the renderer picked from the background (text color, logo backing), kept so the editor shows the same. */
-  drawn?: { ink: string; plate: string | null };
+  drawn?: { ink: string; logoInk: string; plate: string | null };
   /** Copy the marketer typed themselves: revisions keep it. */
   locked: { headline: boolean; description: boolean; cta: boolean };
 }

@@ -8,6 +8,7 @@ interface Props {
   l: Layers;
   f: Frame;
   ink: string;
+  logoInk: string;
   logo: { src: string; width?: number } | null;
   plate: string | null;
   /** Font-family names: Satori's registered ones, or the browser's. */
@@ -20,7 +21,7 @@ interface Props {
  * Layers 4-6: logo top-left (the top-right corner stays clear for a close button), copy, price and button. The same
  * component draws the PNG (Satori) and the editor's preview (the browser).
  */
-export function Overlay({ l, f, ink, logo, plate, fonts, bind }: Props) {
+export function Overlay({ l, f, ink, logoInk, logo, plate, fonts, bind }: Props) {
   const side = f.layout === "side";
   const brand = l.place?.logo ?? { x: f.margin - 8, y: f.logo.top, scale: 1 };
   const logoH = Math.round(f.logo.h * brand.scale);
@@ -49,7 +50,7 @@ export function Overlay({ l, f, ink, logo, plate, fonts, bind }: Props) {
           // eslint-disable-next-line jsx-a11y/alt-text -- drawn by Satori, or a preview of that drawing
           <img src={logo.src} width={logo.width} height={logoH} />
         ) : (
-          <span style={{ fontFamily: fonts.heading, fontWeight: 800, fontSize: Math.round(logoH * 0.69), color: ink }}>{l.logo.name}</span>
+          <span style={{ fontFamily: fonts.heading, fontWeight: 800, fontSize: Math.round(logoH * 0.69), color: logoInk }}>{l.logo.name}</span>
         )}
       </div>
       <div {...bind?.("copy")} style={{ position: "absolute", left: c.x, top: c.y, width: c.width, display: "flex", flexDirection: "column", color: ink }}>

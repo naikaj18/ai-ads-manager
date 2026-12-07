@@ -9,7 +9,7 @@ import { layoutOf, refineAd } from "./actions";
 
 type Target = Part | "product";
 const NAMES: Record<Target, string> = { copy: "Headline", cta: "Price & button", logo: "Logo", product: "Product" };
-const COLORS = { ink: "Text", cta: "Button", ctaText: "Button text" } as const;
+const COLORS = { ink: "Text", logoInk: "Logo", cta: "Button", ctaText: "Button text" } as const;
 /** The most room the canvas takes on screen. */
 const VIEW = { w: 400, h: 620 };
 const KEYS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
@@ -181,6 +181,7 @@ export function LayoutEditor({ adId, variantId, onClose }: Props) {
               l={l}
               f={f}
               ink={l.style.ink ?? l.drawn!.ink}
+              logoInk={l.style.logoInk ?? l.drawn!.logoInk}
               logo={data.logo ? { src: data.logo } : null}
               plate={l.drawn!.plate}
               fonts={{ heading: fontStack(l.style.heading), body: fontStack(l.style.body) }}
@@ -237,18 +238,21 @@ export function LayoutEditor({ adId, variantId, onClose }: Props) {
           </label>
         )}
         <div className="flex flex-wrap gap-4">
-          {(Object.keys(COLORS) as (keyof typeof COLORS)[]).map((c) => (
-            <label key={c} className="flex items-center gap-2">
-              <input
-                type="color"
-                value={(c === "ink" ? (l.style.ink ?? l.drawn!.ink) : l.style[c]).slice(0, 7)}
-                // A new button color brings a readable label with it; the label color can still be changed after.
-                onChange={(e) => setL({ ...l, style: { ...l.style, [c]: e.target.value, ...(c === "cta" && { ctaText: readableOn(e.target.value) }) } })}
-                className="size-8 cursor-pointer rounded border border-line bg-transparent"
-              />
-              {COLORS[c]}
-            </label>
-          ))}
+          {(Object.keys(COLORS) as (keyof typeof COLORS)[])
+            // A logo file keeps its own colors: only the brand's name, drawn in its place, takes one.
+            .filter((c) => c !== "logoInk" || !data.logo)
+            .map((c) => (
+              <label key={c} className="flex items-center gap-2">
+                <input
+                  type="color"
+                  value={(c === "ink" || c === "logoInk" ? (l.style[c] ?? l.drawn![c]) : l.style[c]).slice(0, 7)}
+                  // A new button color brings a readable label with it; the label color can still be changed after.
+                  onChange={(e) => setL({ ...l, style: { ...l.style, [c]: e.target.value, ...(c === "cta" && { ctaText: readableOn(e.target.value) }) } })}
+                  className="size-8 cursor-pointer rounded border border-line bg-transparent"
+                />
+                {COLORS[c]}
+              </label>
+            ))}
         </div>
         {repaints && <p className="text-subtle">The scene was painted around the product: moving or resizing it paints a new scene (about 30 seconds).</p>}
         {error && <p className="text-red-700">{error}</p>}

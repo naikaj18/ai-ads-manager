@@ -32,7 +32,7 @@ const Refinement = z.object({
     })
     .nullable()
     .optional(),
-  colors: z.object({ ink: hex, cta: hex, ctaText: hex }).partial().optional(),
+  colors: z.object({ ink: hex, logoInk: hex, cta: hex, ctaText: hex }).partial().optional(),
   blur: z.number().int().min(0).max(MAX_BLUR).optional(),
   /** Empty removes the badge. */
   offer: z.string().trim().max(32).optional(),

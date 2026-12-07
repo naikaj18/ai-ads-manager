@@ -52,8 +52,8 @@ async function draw(supabase: Db, l: Layers, background: Buffer, path?: string) 
   return out;
 }
 
-/** A version's text color and logo backing; versions made before these were kept are measured again. */
-export const drawnOf = async (supabase: Db, l: Layers, backgroundPath: string) => l.drawn ?? (await draw(supabase, l, await get(supabase, backgroundPath))).drawn;
+/** A version's text colors and logo backing; versions made before these were kept are measured again. */
+export const drawnOf = async (supabase: Db, l: Layers, backgroundPath: string) => (l.drawn?.logoInk ? l.drawn : (await draw(supabase, l, await get(supabase, backgroundPath))).drawn);
 
 /** The campaign is ready once nothing is queued or painting. */
 async function settle(supabase: Db, campaignId: string) {
@@ -227,7 +227,7 @@ export interface Refinement {
   format?: Format;
   /** From the layout editor; null puts every part back where the format puts it. */
   place?: Layers["place"] | null;
-  colors?: Partial<Pick<Layers["style"], "ink" | "cta" | "ctaText">>;
+  colors?: Partial<Pick<Layers["style"], "ink" | "logoInk" | "cta" | "ctaText">>;
   /** The scene's blur from the editor. */
   blur?: number;
   /** Typed by the marketer; empty removes the badge. */

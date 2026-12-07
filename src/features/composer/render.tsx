@@ -26,7 +26,8 @@ function within(b: Box, f: Frame): Box {
 
 /** Average luminance of the background where something will be drawn on it. */
 async function regionLum(img: Buffer, box: Box) {
-  const { channels: c } = await sharp(img).extract(box).stats();
+  // stats() reads the whole image whatever extract() says: cut the region out first.
+  const { channels: c } = await sharp(await sharp(img).extract(box).toBuffer()).stats();
   return lum(c[0].mean, c[1].mean, c[2].mean);
 }
 
@@ -143,10 +144,12 @@ export async function render(l: Layers, a: { background: Buffer; product: Buffer
   const logoInfo = logo && { src: `data:image/png;base64,${logo.toString("base64")}`, width: (await sharp(logo).metadata()).width ?? 200 };
   // The area around the logo decides its backing.
   const area = within({ left: brand.x - 16, top: brand.y - 16, width: (440 * logoH) / 64, height: logoH + 46 }, f);
-  const plate = (logo && (await logoPlate(logo, await regionLum(bg, area)))) || null;
+  const areaLum = await regionLum(bg, area);
+  const plate = (logo && (await logoPlate(logo, areaLum))) || null;
+  const logoInk = l.style.logoInk ?? (contrast(areaLum, 1) > contrast(areaLum, 0) ? "#ffffff" : "#141414");
 
   const [heading, body] = await Promise.all([loadFont(l.style.heading, 800), loadFont(l.style.body, 600)]);
-  const overlay = <Overlay l={l} f={f} ink={ink} logo={logoInfo || null} plate={plate} fonts={{ heading: "Heading", body: "Body" }} />;
+  const overlay = <Overlay l={l} f={f} ink={ink} logoInk={logoInk} logo={logoInfo || null} plate={plate} fonts={{ heading: "Heading", body: "Body" }} />;
   const svg = await satori(overlay, {
     width: f.w,
     height: f.h,
@@ -156,5 +159,5 @@ export async function render(l: Layers, a: { background: Buffer; product: Buffer
     ],
   });
   out.push({ input: new Resvg(svg).render().asPng() });
-  return { png: await sharp(bg).composite(out).png().toBuffer(), drawn: { ink, plate } };
+  return { png: await sharp(bg).composite(out).png().toBuffer(), drawn: { ink, logoInk, plate } };
 }
