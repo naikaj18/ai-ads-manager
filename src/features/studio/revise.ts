@@ -1,0 +1,48 @@
+import "server-only";
+import { generateText, Output } from "ai";
+import { z } from "zod";
+import { MODELS } from "@/adapters/llm";
+import type { Layers } from "@/features/composer/layers";
+
+const Revision = z.object({
+  headline: z.string().describe("At most 40 characters, at most one line break (\\n). No emoji."),
+  description: z.string().describe("At most 60 characters. No emoji."),
+  cta: z.string().describe("1-3 words, at most 18 characters."),
+  scene: z.string().describe("The background description. Return it unchanged, character for character, unless the feedback is about the look."),
+  productScale: z.number().describe("Product size from 0.7 to 1.2, default 1. Change it only when the feedback asks for a larger or smaller product."),
+  repaint: z
+    .boolean()
+    .describe("True only when the background must change: setting, colors, light, mood, 'more premium', 'try again'. False for feedback about the words or the product size."),
+  changes: z.array(z.string()).describe("2-4 lines on what you changed, each at most 8 words, e.g. 'Softer studio lighting'. Describe the brief, never claim pixel results."),
+});
+export type Revision = z.infer<typeof Revision>;
+
+/** Feedback changes the next version: it rewrites the copy, the background brief and the product size, keeping locked copy. */
+export async function revise(l: Layers, feedback: string[], voice: string | null): Promise<Revision> {
+  const { output } = await generateText({
+    model: MODELS.smart,
+    instructions: [
+      "You revise one full-screen portrait ad made of layers: a background photo (described by the scene), the real product photo, a headline, a description and a button.",
+      "Address the newest feedback first, keep earlier feedback that still applies, and change nothing the feedback doesn't ask for.",
+      "The scene describes only the background photo: setting, surface, light, colors, props, mood. Never products, people or text.",
+      "When the marketer wants a larger product, also shorten the description so the product has more room.",
+      "Never invent prices, discounts or claims.",
+      ...(["headline", "description", "cta"] as const).filter((k) => l.locked[k]).map((k) => `The ${k} is locked by the marketer: return it unchanged.`),
+      voice ? `Brand voice: ${voice}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+    prompt: JSON.stringify({ ...l.copy, scene: l.background.prompt, productScale: l.product?.scale ?? 1, feedback }),
+    output: Output.object({ schema: Revision }),
+    maxRetries: 1,
+    abortSignal: AbortSignal.timeout(45_000),
+  });
+  const keep = (k: "headline" | "description" | "cta") => (l.locked[k] ? l.copy[k] : output[k]);
+  return {
+    ...output,
+    headline: keep("headline"),
+    description: keep("description"),
+    cta: keep("cta"),
+    productScale: Math.min(1.2, Math.max(0.7, output.productScale)),
+  };
+}

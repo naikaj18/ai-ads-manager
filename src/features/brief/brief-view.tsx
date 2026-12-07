@@ -1,0 +1,60 @@
+import type { Kit } from "@/core/kit";
+import type { Brief } from ".";
+import { BrandCard } from "./brand-card";
+import { BriefActions } from "./brief-actions";
+import { ProductChooser, type Candidate } from "./product-chooser";
+
+interface Props {
+  brandId: string;
+  campaignId: string;
+  kit: Partial<Kit>;
+  brief: Brief;
+  products: Candidate[];
+  selected: string | null;
+}
+
+/** The first checkpoint: the agent pitches, the marketer adjusts or approves. Nothing is generated before this. */
+export function BriefView({ brandId, campaignId, kit, brief, products, selected }: Props) {
+  return (
+    <div className="space-y-12">
+      <header className="space-y-3">
+        <h1 className="text-4xl font-semibold tracking-tight">I&apos;ve done my homework.</h1>
+        <p className="text-xl text-subtle">Here&apos;s how I think we should introduce your product.</p>
+        <p className="max-w-2xl leading-relaxed">{brief.note}</p>
+      </header>
+      <BrandCard brandId={brandId} kit={kit} />
+      {products.length > 0 && (
+        <section className="space-y-4">
+          <h2 className="text-sm font-medium">
+            <span className="text-subtle">01 /</span> Choose your hero product
+          </h2>
+          <ProductChooser campaignId={campaignId} products={products} selected={selected} recommended={brief.recommended} />
+          <p className="text-xs text-subtle">Ads use the store&apos;s original product photos, never a redrawn product.</p>
+        </section>
+      )}
+      <section className="space-y-4">
+        <div className="flex items-baseline justify-between">
+          <h2 className="text-sm font-medium">
+            <span className="text-subtle">02 /</span> My creative recommendation
+          </h2>
+          <span className="text-xs text-signal">Agent recommendation</span>
+        </div>
+        <p className="text-lg">Let&apos;s explore three different reasons customers might buy.</p>
+        <ol className="grid gap-4 sm:grid-cols-3">
+          {brief.angles.map((a, i) => (
+            <li key={a.name} className="flex flex-col gap-3 rounded-2xl border border-line bg-card p-5">
+              <span className="text-sm text-subtle">{String(i + 1).padStart(2, "0")}</span>
+              <div>
+                <h3 className="text-lg font-semibold">{a.name}</h3>
+                <p className="text-subtle">{a.tagline}</p>
+              </div>
+              <p className="whitespace-pre-line text-xl font-semibold leading-tight">“{a.headline}”</p>
+              <p className="mt-auto text-sm text-subtle">{a.hypothesis}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
+      <BriefActions campaignId={campaignId} />
+    </div>
+  );
+}

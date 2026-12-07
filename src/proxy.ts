@@ -1,6 +1,9 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
+/** Public: the welcome page and sign-in. Everything else needs an account, and sign-in returns you where you were. */
+const PUBLIC = (path: string) => path === "/" || path.startsWith("/login");
+
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
   const supabase = createServerClient(
@@ -19,9 +22,13 @@ export async function proxy(request: NextRequest) {
     },
   );
   const { data } = await supabase.auth.getClaims();
-  const isLogin = request.nextUrl.pathname.startsWith("/login");
-  if (!data && !isLogin) return NextResponse.redirect(new URL("/login", request.url));
-  if (data && isLogin) return NextResponse.redirect(new URL("/", request.url));
+  const { pathname, search } = request.nextUrl;
+  if (!data && !PUBLIC(pathname)) {
+    const login = new URL("/login", request.url);
+    login.searchParams.set("next", pathname + search);
+    return NextResponse.redirect(login);
+  }
+  if (data && pathname.startsWith("/login")) return NextResponse.redirect(new URL("/", request.url));
   return response;
 }
 

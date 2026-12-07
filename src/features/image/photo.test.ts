@@ -2,7 +2,7 @@ import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-const { cutout, isPackshot, leftoverGrey } = await import("./photo");
+const { cutout, isPackshot } = await import("./photo");
 
 describe("cutout", () => {
   it("makes the white background transparent and keeps the product opaque", async () => {
@@ -44,25 +44,22 @@ describe("isPackshot", () => {
   });
 });
 
-describe("leftoverGrey", () => {
-  const W = 108;
-  const H = 192;
-  const image = (pixel: (x: number, y: number) => number) => {
-    const data = Buffer.alloc(W * H * 3);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) data.fill(pixel(x, y), (y * W + x) * 3, (y * W + x) * 3 + 3);
-    return sharp(data, { raw: { width: W, height: H, channels: 3 } }).png().toBuffer();
-  };
-  const noKeep = () => sharp({ create: { width: W, height: H, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png().toBuffer();
-  // Pale but textured, like a white wall with grain: never counted as unpainted.
-  const pale = (x: number, y: number) => 236 + ((x * 7 + y * 13) % 9) - 4;
-
-  it("ignores a pale, textured scene", async () => {
-    expect(await leftoverGrey(await image(pale), await noKeep())).toBe(0);
-  });
-
-  it("measures a flat grey band left by the model", async () => {
-    const banded = await image((x, y) => (y > H * 0.7 ? 236 : pale(x, y)));
-    expect(await leftoverGrey(banded, await noKeep())).toBeCloseTo(0.3, 1);
-    expect(await leftoverGrey(await image(() => 236), await noKeep())).toBe(1);
+describe("cutout shadow", () => {
+  it("drops the photo's own grey shadow under the product but keeps the product", async () => {
+    const { cutout } = await import("./photo");
+    // 100x120 white photo: orange product rows 10-89, a neutral grey shadow fading out below it.
+    const W = 100;
+    const H = 120;
+    const data = Buffer.alloc(W * H * 3, 255);
+    for (let y = 0; y < H; y++)
+      for (let x = 20; x < 80; x++) {
+        const i = (y * W + x) * 3;
+        if (y >= 10 && y < 90) data.set([200, 90, 20], i);
+        else if (y >= 90 && y < 105) data.fill(170 + (y - 90) * 4, i, i + 3);
+      }
+    const out = await cutout(await sharp(data, { raw: { width: W, height: H, channels: 3 } }).png().toBuffer());
+    const { height } = await sharp(out).metadata();
+    expect(height).toBeGreaterThanOrEqual(80);
+    expect(height).toBeLessThanOrEqual(82);
   });
 });

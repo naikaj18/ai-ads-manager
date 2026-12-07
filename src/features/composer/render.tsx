@@ -1,29 +1,96 @@
 import "server-only";
 import { Resvg } from "@resvg/resvg-js";
 import satori from "satori";
-import sharp from "sharp";
-import { CANVAS, SLOTS, type Box } from "@/core/safe-zones";
+import sharp, { type OverlayOptions } from "sharp";
 import { loadFont } from "./fonts";
-import { headlineSize, type Layout } from "./layout";
+import { CANVAS, CTA_TOP, headlineSize, MARGIN, productBox, TEXT_TOP, type Layers } from "./layers";
 
-const LOGO_H = 52;
-const rgba = (hex: string, a: number) =>
-  `rgba(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)}, ${a})`;
-const at = (b: Box) => ({ position: "absolute", left: b.x, top: b.y, width: b.w, height: b.h, display: "flex" }) as const;
+const LOGO_H = 64;
+const LOGO_BOX = { left: 48, top: 48, width: 440, height: 110 };
+const TEXT_BOX = { left: MARGIN, top: TEXT_TOP - 20, width: CANVAS.w - 2 * MARGIN, height: 420 };
 
-interface Logo {
-  src: string;
-  width: number;
+const channel = (v: number) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+const lum = (r: number, g: number, b: number) => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+
+/** Average luminance of the background where something will be drawn on it. */
+async function regionLum(img: Buffer, box: typeof TEXT_BOX) {
+  const { channels: c } = await sharp(img).extract(box).stats();
+  return lum(c[0].mean, c[1].mean, c[2].mean);
 }
 
-/** The only renderer: the preview the marketer sees and the PNG they download are this exact output. */
-export async function render(layout: Layout, scene: Buffer, logoPng: Buffer | null): Promise<Buffer> {
-  const [heading, body, logo] = await Promise.all([
-    loadFont(layout.fonts.heading, 800),
-    loadFont(layout.fonts.body, 600),
-    logoPng ? toLogo(logoPng) : null,
-  ]);
-  const svg = await satori(<Overlay layout={layout} logo={logo} />, {
+/**
+ * Backing for the logo when much of it would vanish into the scene: the share of its opaque pixels with low contrast
+ * against the background behind it (an average would hide a dark wordmark next to light accents).
+ */
+async function logoPlate(png: Buffer, behind: number) {
+  const { data } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  let opaque = 0;
+  let lost = 0;
+  let sum = 0;
+  for (let i = 0; i < data.length; i += 4)
+    if (data[i + 3] > 200) {
+      const l = lum(data[i], data[i + 1], data[i + 2]);
+      opaque++;
+      sum += l;
+      if (contrast(l, behind) < 2) lost++;
+    }
+  if (!opaque || lost / opaque < 0.3) return null;
+  return sum / opaque < 0.4 ? "rgba(255,255,255,0.92)" : "rgba(25,25,25,0.85)";
+}
+
+type Box = ReturnType<typeof productBox>;
+
+/** Layer 2, calculated: a tight contact shadow plus a soft ambient one for a cut-out; a soft drop shadow for a card. */
+function shadow(kind: "cutout" | "card", b: Box) {
+  const cx = b.left + b.width / 2;
+  const base = b.top + b.height;
+  const shapes =
+    kind === "cutout"
+      ? `<ellipse cx="${cx}" cy="${base - 4}" rx="${b.width * 0.62}" ry="${b.height * 0.07}" opacity="0.32" filter="url(#soft)"/>
+         <ellipse cx="${cx}" cy="${base - 2}" rx="${b.width * 0.44}" ry="${b.height * 0.022}" opacity="0.6" filter="url(#tight)"/>`
+      : `<rect x="${b.left + 10}" y="${b.top + 28}" width="${b.width - 20}" height="${b.height}" rx="36" opacity="0.35" filter="url(#soft)"/>`;
+  return Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS.w}" height="${CANVAS.h}"><defs><filter id="soft"><feGaussianBlur stdDeviation="34"/></filter><filter id="tight"><feGaussianBlur stdDeviation="9"/></filter></defs><g fill="black">${shapes}</g></svg>`,
+  );
+}
+
+const rounded = (png: Buffer, w: number, h: number) =>
+  sharp(png)
+    .composite([{ input: Buffer.from(`<svg width="${w}" height="${h}"><rect width="${w}" height="${h}" rx="36" fill="#fff"/></svg>`), blend: "dest-in" }])
+    .png()
+    .toBuffer();
+
+/** A gentle wash behind the text when neither black nor white reads well on the scene. */
+const scrim = (dark: boolean) =>
+  Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS.w}" height="${CANVAS.h}"><defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${dark ? "#000" : "#fff"}" stop-opacity="0.55"/><stop offset="0.4" stop-color="${dark ? "#000" : "#fff"}" stop-opacity="0"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#s)"/></svg>`,
+  );
+
+/**
+ * The only renderer: the preview and the downloaded PNG are this output. Layers back to front: background, shadow,
+ * product (original pixels), then logo, copy and button drawn by Satori. Text color and the logo's backing are chosen
+ * from the actual background pixels behind them.
+ */
+export async function render(l: Layers, a: { background: Buffer; product: Buffer | null; logo: Buffer | null }): Promise<Buffer> {
+  const bg = await sharp(a.background).resize(CANVAS.w, CANVAS.h, { fit: "cover" }).png().toBuffer();
+  const textLum = await regionLum(bg, TEXT_BOX);
+  const light = contrast(textLum, 1) > contrast(textLum, 0);
+  const out: OverlayOptions[] = Math.max(contrast(textLum, 1), contrast(textLum, 0)) < 4.5 ? [{ input: scrim(light) }] : [];
+
+  if (l.product && a.product) {
+    const { width = 1, height = 1 } = await sharp(a.product).metadata();
+    const box = productBox(l.product, { width, height }, l.copy);
+    const img = await sharp(a.product).resize(box.width, box.height).png().toBuffer();
+    out.push({ input: shadow(l.product.kind, box) }, { input: l.product.kind === "card" ? await rounded(img, box.width, box.height) : img, left: box.left, top: box.top });
+  }
+
+  const logo = a.logo && (await sharp(a.logo).resize({ height: LOGO_H, width: 380, fit: "inside" }).png().toBuffer());
+  const logoInfo = logo && { src: `data:image/png;base64,${logo.toString("base64")}`, width: (await sharp(logo).metadata()).width ?? 200 };
+  const plate = logo && (await logoPlate(logo, await regionLum(bg, LOGO_BOX)));
+
+  const [heading, body] = await Promise.all([loadFont(l.style.heading, 800), loadFont(l.style.body, 600)]);
+  const svg = await satori(<Overlay l={l} ink={light ? "#ffffff" : "#141414"} logo={logoInfo || null} plate={plate || null} />, {
     width: CANVAS.w,
     height: CANVAS.h,
     fonts: [
@@ -31,59 +98,59 @@ export async function render(layout: Layout, scene: Buffer, logoPng: Buffer | nu
       { name: "Body", data: body, weight: 600 },
     ],
   });
-  const overlay = new Resvg(svg).render().asPng();
-  return sharp(scene).resize(CANVAS.w, CANVAS.h, { fit: "cover" }).composite([{ input: overlay }]).png().toBuffer();
+  out.push({ input: new Resvg(svg).render().asPng() });
+  return sharp(bg).composite(out).png().toBuffer();
 }
 
-async function toLogo(png: Buffer): Promise<Logo> {
-  const { width = 1, height = 1 } = await sharp(png).metadata();
-  return { src: `data:image/png;base64,${png.toString("base64")}`, width: Math.min(360, Math.round((width * LOGO_H) / height)) };
+interface OverlayProps {
+  l: Layers;
+  ink: string;
+  logo: { src: string; width: number } | null;
+  plate: string | null;
 }
 
-function Overlay({ layout: l, logo }: { layout: Layout; logo: Logo | null }) {
-  const { panel, text, cta, ctaText } = l.colors;
-  const chip = { display: "flex", alignItems: "center", borderRadius: 24, background: rgba(panel, 0.92) } as const;
+/** Layers 4-6: logo top-left (the top-right corner stays clear for the close button), copy, price and button. */
+function Overlay({ l, ink, logo, plate }: OverlayProps) {
   return (
     <div style={{ width: CANVAS.w, height: CANVAS.h, display: "flex", position: "relative" }}>
-      <div style={{ ...at(SLOTS.logo), alignItems: "center" }}>
-        <div style={{ ...chip, height: SLOTS.logo.h, padding: "0 24px", background: rgba(l.colors.logoPanel, 0.92) }}>
-          {logo ? (
-            // eslint-disable-next-line jsx-a11y/alt-text -- rendered to PNG by Satori, not HTML
-            <img src={logo.src} width={logo.width} height={LOGO_H} style={{ objectFit: "contain" }} />
-          ) : (
-            <span style={{ fontFamily: "Heading", fontSize: 40, color: text }}>{l.brandName}</span>
-          )}
-        </div>
+      <div
+        style={{ position: "absolute", left: 64, top: 64, display: "flex", padding: plate ? "14px 22px" : 0, borderRadius: 18, background: plate ?? "transparent" }}
+      >
+        {logo ? (
+          // eslint-disable-next-line jsx-a11y/alt-text -- rendered to PNG by Satori, not HTML
+          <img src={logo.src} width={logo.width} height={LOGO_H} />
+        ) : (
+          <span style={{ fontFamily: "Heading", fontSize: 44, color: ink }}>{l.logo.name}</span>
+        )}
       </div>
-      {l.badge && (
-        <div style={{ ...at(SLOTS.badge), justifyContent: "flex-end", alignItems: "center" }}>
-          <div style={{ ...chip, height: SLOTS.badge.h, padding: "0 26px", gap: 14, background: cta, color: ctaText }}>
-            <span style={{ fontFamily: "Heading", fontSize: 44 }}>{l.badge.price}</span>
-            {l.badge.was && (
-              <span style={{ fontFamily: "Body", fontSize: 30, textDecoration: "line-through", opacity: 0.75 }}>{l.badge.was}</span>
-            )}
-          </div>
+      <div style={{ position: "absolute", left: MARGIN, top: TEXT_TOP, width: CANVAS.w - 2 * MARGIN, display: "flex", flexDirection: "column", color: ink }}>
+        <div style={{ fontFamily: "Heading", fontSize: headlineSize(l.copy.headline), lineHeight: 1, letterSpacing: -3, whiteSpace: "pre-wrap" }}>
+          {l.copy.headline}
         </div>
-      )}
-      <div style={{ ...at(SLOTS.headline), alignItems: "flex-start" }}>
+        {l.copy.description && <div style={{ fontFamily: "Body", fontSize: 42, lineHeight: 1.24, marginTop: 28, opacity: 0.86 }}>{l.copy.description}</div>}
+      </div>
+      <div style={{ position: "absolute", left: 0, top: CTA_TOP, width: CANVAS.w, display: "flex", flexDirection: "column", alignItems: "center", gap: 26 }}>
+        {l.price && (
+          <div style={{ display: "flex", alignItems: "baseline", gap: 16, padding: "10px 26px", borderRadius: 40, background: "rgba(255,255,255,0.92)", color: "#141414" }}>
+            <span style={{ fontFamily: "Heading", fontSize: 48 }}>{l.price.now}</span>
+            {l.price.was && <span style={{ fontFamily: "Body", fontSize: 32, textDecoration: "line-through", opacity: 0.55 }}>{l.price.was}</span>}
+          </div>
+        )}
         <div
           style={{
-            ...chip,
-            borderRadius: 32,
-            padding: "24px 30px",
-            color: text,
+            display: "flex",
+            height: 116,
+            padding: "0 84px",
+            alignItems: "center",
+            borderRadius: 58,
+            background: l.style.cta,
+            color: l.style.ctaText,
             fontFamily: "Heading",
-            fontSize: headlineSize(l.headline),
-            lineHeight: 1.04,
-            letterSpacing: -1.5,
+            fontSize: 46,
+            boxShadow: "0 10px 30px rgba(0,0,0,0.18)",
           }}
         >
-          {l.headline}
-        </div>
-      </div>
-      <div style={{ ...at(SLOTS.cta), justifyContent: "center", alignItems: "center" }}>
-        <div style={{ ...chip, height: 92, padding: "0 64px", borderRadius: 46, background: cta, color: ctaText, fontFamily: "Body", fontSize: 40 }}>
-          {l.cta}
+          {l.copy.cta}
         </div>
       </div>
     </div>

@@ -1,50 +1,52 @@
-import Link from "next/link";
 import { Suspense } from "react";
-import { db } from "@/adapters/db/server";
-import type { Kit } from "@/core/kit";
-import { ResearchForm } from "@/features/research/research-form";
-import { StatusPill } from "@/features/research/status-pill";
+import { StoreForm } from "@/features/research/store-form";
 import { AppHeader } from "./app-header";
 
-async function Brands() {
-  const { data } = await (await db()).from("brands").select("id, domain, status, kit").order("updated_at", { ascending: false });
-  if (!data?.length) return null;
-  return (
-    <section className="space-y-3">
-      <h2 className="text-xs font-medium uppercase tracking-[0.2em] text-subtle">Your brands</h2>
-      <ul className="divide-y divide-line rounded-2xl border border-line bg-card">
-        {data.map((b) => (
-          <li key={b.id}>
-            <Link href={`/brands/${b.id}`} className="flex items-center justify-between px-5 py-4 hover:bg-paper">
-              <span>
-                <span className="font-medium">{(b.kit as Partial<Kit>).name?.value ?? b.domain}</span>
-                <span className="ml-2 text-sm text-subtle">{b.domain}</span>
-              </span>
-              <StatusPill status={b.status} />
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
+const EXAMPLES = [
+  { label: "Loopy", url: "loopycases.com" },
+  { label: "Allbirds", url: "allbirds.com" },
+  { label: "Death Wish Coffee", url: "deathwishcoffee.com" },
+];
+
+/** Real ads this app made while testing, exported as-is. */
+const SHOWCASE: { src: string; alt: string }[] = [];
+
+/** After sign-in the visitor comes back with ?url= and research continues. */
+async function Start({ searchParams }: { searchParams: PageProps<"/">["searchParams"] }) {
+  const { url } = await searchParams;
+  return <StoreForm initialUrl={typeof url === "string" ? url : undefined} examples={EXAMPLES} />;
 }
 
-export default function Home() {
+export default function Home({ searchParams }: PageProps<"/">) {
   return (
     <>
       <AppHeader />
-      <main className="mx-auto max-w-3xl space-y-14 px-6 pt-16 pb-24">
-        <section className="space-y-6">
-          <h1 className="font-display text-6xl leading-[0.95] tracking-tight sm:text-7xl">
-            Paste a store.
-            <br />
-            <span className="text-subtle">Get ads made from its real products.</span>
-          </h1>
-          <ResearchForm />
-        </section>
-        <Suspense>
-          <Brands />
+      <main className="mx-auto flex max-w-5xl flex-col items-center px-6 pt-20 pb-24 text-center">
+        <p className="text-xs font-medium uppercase tracking-[0.25em] text-signal">Your AI creative director</p>
+        <h1 className="mt-5 text-5xl font-semibold leading-[1.02] tracking-tight sm:text-7xl">
+          Great products deserve
+          <br />
+          great ads.
+        </h1>
+        <p className="mt-6 max-w-md text-lg text-subtle">From your storefront to campaign-ready creatives in minutes.</p>
+        <Suspense fallback={<StoreForm examples={EXAMPLES} />}>
+          <Start searchParams={searchParams} />
         </Suspense>
+        {SHOWCASE.length > 0 && (
+          <div className="mt-20 flex items-end justify-center gap-6">
+            {SHOWCASE.map((ad, i) => (
+              <img
+                key={ad.src}
+                src={ad.src}
+                alt={ad.alt}
+                width={216}
+                height={384}
+                className={`w-40 rounded-2xl border border-line shadow-xl sm:w-52 ${i === 1 ? "-translate-y-6" : ""}`}
+              />
+            ))}
+          </div>
+        )}
+        <p className="mt-16 text-sm text-subtle">Your products. Your brand. Your ads.</p>
       </main>
     </>
   );

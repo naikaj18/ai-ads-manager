@@ -12,37 +12,12 @@ export type Database = {
   __InternalSupabase: {
     PostgrestVersion: "17.1"
   }
-  graphql_public: {
-    Tables: {
-      [_ in never]: never
-    }
-    Views: {
-      [_ in never]: never
-    }
-    Functions: {
-      graphql: {
-        Args: {
-          extensions?: Json
-          operationName?: string
-          query?: string
-          variables?: Json
-        }
-        Returns: Json
-      }
-    }
-    Enums: {
-      [_ in never]: never
-    }
-    CompositeTypes: {
-      [_ in never]: never
-    }
-  }
   public: {
     Tables: {
       ads: {
         Row: {
+          angle: NonNullable<Json>
           campaign_id: string
-          concept: NonNullable<Json>
           created_at: string
           id: string
           product_id: string | null
@@ -50,16 +25,16 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          angle: NonNullable<Json>
           campaign_id: string
-          concept: NonNullable<Json>
           created_at?: string
           id?: string
           product_id?: string | null
           workspace_id?: string
         }
         Update: {
+          angle?: NonNullable<Json>
           campaign_id?: string
-          concept?: NonNullable<Json>
           created_at?: string
           id?: string
           product_id?: string | null
@@ -95,7 +70,9 @@ export type Database = {
           domain: string
           error: string | null
           id: string
+          insight: string | null
           kit: NonNullable<Json>
+          progress: string[]
           report: NonNullable<Json>
           status: string
           updated_at: string
@@ -108,7 +85,9 @@ export type Database = {
           domain: string
           error?: string | null
           id?: string
+          insight?: string | null
           kit?: NonNullable<Json>
+          progress?: string[]
           report?: NonNullable<Json>
           status?: string
           updated_at?: string
@@ -120,7 +99,9 @@ export type Database = {
           domain?: string
           error?: string | null
           id?: string
+          insight?: string | null
           kit?: NonNullable<Json>
+          progress?: string[]
           report?: NonNullable<Json>
           status?: string
           updated_at?: string
@@ -140,33 +121,39 @@ export type Database = {
       campaigns: {
         Row: {
           brand_id: string
-          brief: string | null
+          brief: NonNullable<Json>
           created_at: string
+          direction: string | null
           id: string
-          mode: string
           name: string
-          phase: string
+          product_id: string | null
+          status: string
+          updated_at: string
           workspace_id: string
         }
         ComputedFields: never
         Insert: {
           brand_id: string
-          brief?: string | null
+          brief?: NonNullable<Json>
           created_at?: string
+          direction?: string | null
           id?: string
-          mode?: string
           name: string
-          phase?: string
+          product_id?: string | null
+          status?: string
+          updated_at?: string
           workspace_id?: string
         }
         Update: {
           brand_id?: string
-          brief?: string | null
+          brief?: NonNullable<Json>
           created_at?: string
+          direction?: string | null
           id?: string
-          mode?: string
           name?: string
-          phase?: string
+          product_id?: string | null
+          status?: string
+          updated_at?: string
           workspace_id?: string
         }
         Relationships: [
@@ -175,6 +162,13 @@ export type Database = {
             columns: ["brand_id"]
             isOneToOne: false
             referencedRelation: "brands"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "campaigns_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
             referencedColumns: ["id"]
           },
           {
@@ -311,6 +305,7 @@ export type Database = {
           currency: string | null
           description: string | null
           external_id: string
+          hero: Json | null
           id: string
           images: NonNullable<Json>
           price: number | null
@@ -329,6 +324,7 @@ export type Database = {
           currency?: string | null
           description?: string | null
           external_id: string
+          hero?: Json | null
           id?: string
           images?: NonNullable<Json>
           price?: number | null
@@ -346,6 +342,7 @@ export type Database = {
           currency?: string | null
           description?: string | null
           external_id?: string
+          hero?: Json | null
           id?: string
           images?: NonNullable<Json>
           price?: number | null
@@ -395,16 +392,16 @@ export type Database = {
         Row: {
           ad_id: string
           approved_at: string | null
+          background_path: string | null
           change_summary: string | null
           created_at: string
           critic: Json | null
           error: string | null
           id: string
-          layout: NonNullable<Json>
+          layers: NonNullable<Json>
           parent_id: string | null
           png_path: string | null
           ratio: string
-          scene_path: string | null
           status: string
           style: string
           updated_at: string
@@ -414,16 +411,16 @@ export type Database = {
         Insert: {
           ad_id: string
           approved_at?: string | null
+          background_path?: string | null
           change_summary?: string | null
           created_at?: string
           critic?: Json | null
           error?: string | null
           id?: string
-          layout: NonNullable<Json>
+          layers: NonNullable<Json>
           parent_id?: string | null
           png_path?: string | null
           ratio?: string
-          scene_path?: string | null
           status?: string
           style?: string
           updated_at?: string
@@ -432,16 +429,16 @@ export type Database = {
         Update: {
           ad_id?: string
           approved_at?: string | null
+          background_path?: string | null
           change_summary?: string | null
           created_at?: string
           critic?: Json | null
           error?: string | null
           id?: string
-          layout?: NonNullable<Json>
+          layers?: NonNullable<Json>
           parent_id?: string | null
           png_path?: string | null
           ratio?: string
-          scene_path?: string | null
           status?: string
           style?: string
           updated_at?: string
@@ -624,9 +621,6 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
-  graphql_public: {
-    Enums: {},
-  },
   public: {
     Enums: {},
   },

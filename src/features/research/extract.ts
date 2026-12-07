@@ -8,6 +8,10 @@ const Profile = z.object({
   valueProp: z.string().nullable().describe("The main promise to customers, one sentence"),
   voice: z.string().nullable().describe("How the brand talks: three adjectives, then one short sentence"),
   audience: z.string().nullable().describe("Who buys from them, one sentence"),
+  insight: z
+    .string()
+    .nullable()
+    .describe("As their creative director, first person, one or two sentences: the most distinctive thing about the products and how you'd turn it into an ad hook"),
   evidence: z
     .object({ valueProp: z.string().nullable(), voice: z.string().nullable(), audience: z.string().nullable() })
     .describe("For each answer, a phrase of at most 15 words from the website that supports it"),

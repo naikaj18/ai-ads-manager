@@ -1,0 +1,34 @@
+import { describe, expect, it } from "vitest";
+import { CANVAS, headlineSize, priceTag, productBox, textBottom } from "./layers";
+
+describe("priceTag", () => {
+  it("shows the was-price only for a real discount", () => {
+    expect(priceTag({ price: 37.99, compare_at_price: 42.99, currency: "USD" })).toEqual({ now: "$37.99", was: "$42.99" });
+    expect(priceTag({ price: 40, compare_at_price: 40, currency: "USD" })).toEqual({ now: "$40", was: null });
+    expect(priceTag({ price: null, compare_at_price: 10, currency: "USD" })).toBeNull();
+  });
+});
+
+describe("layout", () => {
+  const copy = { headline: "Get a grip.", description: "A comfy finger loop that stops the drop.", cta: "Shop Now" };
+
+  it("shrinks long headlines to fit three lines", () => {
+    expect(headlineSize("Get a grip.")).toBe(128);
+    expect(headlineSize("Made for every coffee run, commute and weekend away")).toBeLessThan(100);
+  });
+
+  it("never lets the product overlap the text or leave the frame", () => {
+    for (const scale of [0.7, 1, 1.2])
+      for (const size of [{ width: 600, height: 1000 }, { width: 1200, height: 500 }]) {
+        const box = productBox({ path: "p", kind: "cutout", scale }, size, copy);
+        expect(box.top).toBeGreaterThan(textBottom(copy));
+        expect(box.left).toBeGreaterThanOrEqual(0);
+        expect(box.left + box.width).toBeLessThanOrEqual(CANVAS.w);
+      }
+  });
+
+  it("grows a wide product when asked for a larger one", () => {
+    const wide = { width: 1200, height: 500 };
+    expect(productBox({ path: "p", kind: "cutout", scale: 1.2 }, wide, copy).width).toBeGreaterThan(productBox({ path: "p", kind: "cutout", scale: 1 }, wide, copy).width);
+  });
+});

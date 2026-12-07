@@ -4,35 +4,35 @@
 
 /* App palette. shadcn / AI Elements variables below point at these, so both share one look. */
 @theme {
-  --color-paper: #f6f4ef;
-  --color-card: #fffdf9;
-  --color-ink: #16140f;
-  --color-subtle: #6f6a60;
-  --color-line: #e3dfd6;
-  --color-signal: #e8542f;
+  --color-paper: #f8f7f4;
+  --color-card: #ffffff;
+  --color-ink: #191919;
+  --color-subtle: #737373;
+  --color-line: #e7e5e0;
+  --color-signal: #d95d39;
+  --color-ok: #16865c;
   --font-sans: var(--font-geist-sans);
-  --font-display: var(--font-instrument-serif);
 }
 
 :root {
-  --radius: 0.75rem;
-  --background: #f6f4ef;
-  --foreground: #16140f;
-  --card-foreground: #16140f;
-  --popover: #fffdf9;
-  --popover-foreground: #16140f;
-  --primary: #16140f;
-  --primary-foreground: #f6f4ef;
-  --secondary: #ece8df;
-  --secondary-foreground: #16140f;
-  --muted: #ece8df;
-  --muted-foreground: #6f6a60;
-  --accent: #ece8df;
-  --accent-foreground: #16140f;
+  --radius: 0.875rem;
+  --background: #f8f7f4;
+  --foreground: #191919;
+  --card-foreground: #191919;
+  --popover: #ffffff;
+  --popover-foreground: #191919;
+  --primary: #191919;
+  --primary-foreground: #f8f7f4;
+  --secondary: #efede8;
+  --secondary-foreground: #191919;
+  --muted: #efede8;
+  --muted-foreground: #737373;
+  --accent: #efede8;
+  --accent-foreground: #191919;
   --destructive: #b42318;
-  --border: #e3dfd6;
-  --input: #e3dfd6;
-  --ring: #e8542f;
+  --border: #e7e5e0;
+  --input: #e7e5e0;
+  --ring: #d95d39;
 }
 
 @theme inline {

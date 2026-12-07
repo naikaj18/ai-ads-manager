@@ -6,6 +6,7 @@ import { productsFormat, scrape, type Page } from "@/adapters/firecrawl";
 import { fetchShopify } from "@/adapters/shopify";
 import type { StoreProduct } from "@/core/catalog";
 import { completeness, field, mergeKit, type Kit } from "@/core/kit";
+import { draftCampaign } from "@/features/brief";
 import { extractProfile, type Profile } from "./extract";
 
 const CACHE_MS = 24 * 3600_000;
@@ -83,24 +84,22 @@ function buildKit(raw: Raw, p: Profile | null): Kit {
   };
 }
 
-/** Brand kit from raw research. Inferred fields stay empty if extraction fails; the user fills them at the checkpoint. */
-export async function analyze(raw: Raw): Promise<Kit> {
-  const profile = await extractProfile({
-    name: raw.page?.branding?.brandName ?? raw.shopify?.meta.name,
-    description: raw.shopify?.meta.description ?? raw.page?.metadata?.description,
-    markdown: raw.page?.markdown,
-    products: raw.products.map((p) => p.title),
-  }).catch((e) => {
-    console.error("profile extraction failed", e);
-    return null;
-  });
-  return buildKit(raw, profile);
-}
+export const STEPS = ["store", "identity", "products", "positioning", "strategy"] as const;
 
+/**
+ * Each step is saved as it completes, so the marketer watches the brand appear (logo, colors, products, the creative
+ * director's first observation) instead of a spinner. The first creative brief is drafted at the end.
+ */
 export async function research(db: SupabaseClient<Database>, brand: BrandRow) {
+  const step = async (n: number, patch: Database["public"]["Tables"]["brands"]["Update"] = {}) => {
+    const { error } = await db.from("brands").update({ progress: [...STEPS.slice(0, n)], ...patch }).eq("id", brand.id);
+    if (error) throw new Error(`Saving research failed: ${error.message}`);
+  };
   try {
+    await step(0);
     const raw = await collectCached(brand.domain, brand.url);
-    const kit = mergeKit(brand.kit as Partial<Kit>, await analyze(raw));
+    let kit = mergeKit(brand.kit as Partial<Kit>, buildKit(raw, null));
+    await step(2, { kit: kit as unknown as NonNullable<Json> });
     if (raw.products.length) {
       const { error } = await db.from("products").upsert(
         raw.products.map((p) => ({
@@ -121,11 +120,20 @@ export async function research(db: SupabaseClient<Database>, brand: BrandRow) {
       );
       if (error) throw new Error(`Saving products failed: ${error.message}`);
     }
-    const { error } = await db
-      .from("brands")
-      .update({ status: "ready", kit, report: completeness(kit, raw.products), error: null })
-      .eq("id", brand.id);
-    if (error) throw new Error(`Saving brand kit failed: ${error.message}`);
+    await step(3);
+    const profile = await extractProfile({
+      name: raw.page?.branding?.brandName ?? raw.shopify?.meta.name,
+      description: raw.shopify?.meta.description ?? raw.page?.metadata?.description,
+      markdown: raw.page?.markdown,
+      products: raw.products.map((p) => p.title),
+    }).catch((e) => {
+      console.error("profile extraction failed", e);
+      return null;
+    });
+    kit = mergeKit(brand.kit as Partial<Kit>, buildKit(raw, profile));
+    await step(4, { kit: kit as unknown as NonNullable<Json>, insight: profile?.insight ?? null, report: completeness(kit, raw.products) });
+    await draftCampaign(db, { id: brand.id, kit: kit as unknown as NonNullable<Json> }).catch((e) => console.error("brief failed", brand.domain, e));
+    await step(5, { status: "ready", error: null });
   } catch (e) {
     console.error("research failed", brand.domain, e);
     const message = e instanceof Error ? e.message : "Research failed";

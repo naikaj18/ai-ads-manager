@@ -1,0 +1,58 @@
+"use client";
+import { ArrowUpRight } from "lucide-react";
+import { useState, useTransition } from "react";
+import { adjustDirection, approveBrief } from "./actions";
+
+export function BriefActions({ campaignId }: { campaignId: string }) {
+  const [adjusting, setAdjusting] = useState(false);
+  const [direction, setDirection] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [rewriting, startRewrite] = useTransition();
+  const [creating, startCreate] = useTransition();
+  const busy = rewriting || creating;
+
+  const rewrite = () =>
+    startRewrite(async () => {
+      try {
+        await adjustDirection(campaignId, direction);
+        setAdjusting(false);
+        setDirection("");
+        setError(null);
+      } catch {
+        setError("Couldn't rewrite the brief. Try again.");
+      }
+    });
+
+  return (
+    <div className="space-y-4 border-t border-line pt-8">
+      {adjusting && (
+        <div className="space-y-3">
+          <textarea
+            value={direction}
+            onChange={(e) => setDirection(e.target.value)}
+            rows={3}
+            autoFocus
+            placeholder="What should change? e.g. focus on gifting, more premium, lead with the warranty"
+            className="w-full rounded-xl border border-line bg-card p-4 outline-none focus:border-ink"
+          />
+          <button disabled={busy || direction.trim().length < 3} onClick={rewrite} className="rounded-full bg-ink px-5 py-2 text-paper hover:bg-signal disabled:opacity-50">
+            {rewriting ? "Rewriting the brief… about 30 seconds" : "Rewrite the brief"}
+          </button>
+        </div>
+      )}
+      {error && <p className="text-sm text-red-700">{error}</p>}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <button disabled={busy} onClick={() => setAdjusting(!adjusting)} className="rounded-full border border-line bg-card px-5 py-3 hover:border-ink disabled:opacity-50">
+          {adjusting ? "Keep this direction" : "Adjust direction"}
+        </button>
+        <button
+          disabled={busy}
+          onClick={() => startCreate(() => approveBrief(campaignId))}
+          className="flex items-center gap-2 rounded-full bg-signal px-6 py-3 font-medium text-white hover:bg-signal/90 disabled:opacity-60"
+        >
+          {creating ? "Starting your campaign…" : "Create my three ads"} <ArrowUpRight className="size-4" aria-hidden />
+        </button>
+      </div>
+    </div>
+  );
+}

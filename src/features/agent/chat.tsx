@@ -1,40 +1,23 @@
 "use client";
 import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls, type ToolUIPart } from "ai";
+import { DefaultChatTransport, type ToolUIPart } from "ai";
+import { Check } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Conversation, ConversationContent, ConversationScrollButton } from "@/components/ai-elements/conversation";
 import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message";
-import {
-  PromptInput,
-  PromptInputBody,
-  PromptInputFooter,
-  PromptInputSubmit,
-  PromptInputTextarea,
-} from "@/components/ai-elements/prompt-input";
-import type { Kit } from "@/core/kit";
-import { ConceptPicker, type PickableConcept } from "./concept-picker";
-import { KitCard } from "./kit-card";
+import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from "@/components/ai-elements/prompt-input";
 import type { AgentMessage } from "./tools";
 
-const LABELS: Record<string, string> = {
-  updateBrandKit: "Update the brand kit",
-  setBrief: "Save the campaign focus",
-  findProducts: "Search the catalog",
-  proposeConcepts: "Add concepts to the canvas",
-  discardConcepts: "Remove concepts",
-  generateAds: "Start generating ads",
-  regenerateAd: "Start a new version",
-  editCopy: "Update the copy",
-};
+const LABELS: Record<string, string> = { reviseAd: "Start a new version", editCopy: "Update the copy" };
+const CHIPS = ["More premium", "Bolder colors", "Shorter copy"];
 
 function ToolStep({ part }: { part: ToolUIPart }) {
   const label = LABELS[part.type.slice(5)] ?? part.type.slice(5);
-  const done = part.state === "output-available";
   const failed = part.state === "output-error";
   return (
     <p className={`my-1 flex items-center gap-2 text-xs ${failed ? "text-red-800" : "text-subtle"}`}>
-      <span className={`size-1.5 rounded-full ${failed ? "bg-red-700" : done ? "bg-emerald-600" : "animate-pulse bg-signal"}`} />
+      <span className={`size-1.5 rounded-full ${failed ? "bg-red-700" : part.state === "output-available" ? "bg-ok" : "animate-pulse bg-signal"}`} />
       {failed ? `Couldn't ${label.toLowerCase()}: ${part.errorText}` : label}
     </p>
   );
@@ -43,42 +26,47 @@ function ToolStep({ part }: { part: ToolUIPart }) {
 interface Props {
   campaignId: string;
   initialMessages: AgentMessage[];
-  kit: Partial<Kit>;
-  concepts: PickableConcept[];
+  intro: string;
+  steps: { label: string; done: boolean }[];
 }
 
-export function CampaignChat({ campaignId, initialMessages, kit, concepts }: Props) {
+/** The agent beside the work: what it did, then a chat that revises the ads. The ads keep most of the screen. */
+export function CreativeDirector({ campaignId, initialMessages, intro, steps }: Props) {
   const router = useRouter();
   const [text, setText] = useState("");
-  const { messages, sendMessage, addToolOutput, status, stop, error } = useChat<AgentMessage>({
+  const { messages, sendMessage, status, stop, error } = useChat<AgentMessage>({
     id: campaignId,
     messages: initialMessages,
     transport: new DefaultChatTransport({ api: "/api/agent", prepareSendMessagesRequest: ({ id, messages }) => ({ body: { id, messages } }) }),
-    // A card answer completes the pending askUser call, which resumes the agent.
-    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
     onFinish: () => router.refresh(),
   });
-  const last = messages.at(-1);
+  const send = (t: string) => {
+    if (!t.trim() || status !== "ready") return;
+    sendMessage({ text: t });
+    setText("");
+  };
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <Conversation className="min-h-0 flex-1">
-        <ConversationContent>
+    <div className="flex h-full min-h-0 flex-col gap-4">
+      <div className="space-y-4">
+        <h2 className="text-xs font-medium uppercase tracking-[0.2em] text-signal">Creative director</h2>
+        <ul className="space-y-1.5 text-sm">
+          {steps.map((s) => (
+            <li key={s.label} className="flex items-center gap-2">
+              {s.done ? <Check className="size-3.5 text-ok" aria-label="done" /> : <span className="mx-0.5 size-2.5 animate-pulse rounded-full bg-signal" />}
+              {s.label}
+            </li>
+          ))}
+        </ul>
+        <p className="leading-relaxed">{intro}</p>
+      </div>
+      <Conversation className="min-h-0 flex-1 border-t border-line">
+        <ConversationContent className="px-0">
           {messages.map((m) => (
             <Message from={m.role} key={m.id}>
               <MessageContent>
                 {m.parts.map((part, i) => {
                   if (part.type === "text") return <MessageResponse key={i}>{part.text}</MessageResponse>;
-                  if (part.type === "tool-askUser") {
-                    if (part.state === "input-streaming") return null;
-                    const open = part.state === "input-available" && m === last && status === "ready";
-                    const onDone = (output: string) => addToolOutput({ tool: "askUser", toolCallId: part.toolCallId, output });
-                    return part.input?.kind === "confirmKit" ? (
-                      <KitCard key={i} campaignId={campaignId} kit={kit} open={open} onDone={onDone} />
-                    ) : (
-                      <ConceptPicker key={i} campaignId={campaignId} concepts={concepts} open={open} onDone={onDone} />
-                    );
-                  }
                   if (part.type.startsWith("tool-")) return <ToolStep key={i} part={part as ToolUIPart} />;
                   return null;
                 })}
@@ -90,21 +78,24 @@ export function CampaignChat({ campaignId, initialMessages, kit, concepts }: Pro
         </ConversationContent>
         <ConversationScrollButton />
       </Conversation>
-      <PromptInput
-        className="mt-3"
-        onSubmit={({ text }) => {
-          if (!text.trim()) return;
-          sendMessage({ text });
-          setText("");
-        }}
-      >
-        <PromptInputBody>
-          <PromptInputTextarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask for changes, more ideas, a new angle…" />
-        </PromptInputBody>
-        <PromptInputFooter className="justify-end">
-          <PromptInputSubmit status={status} onStop={stop} disabled={!text.trim() && status === "ready"} />
-        </PromptInputFooter>
-      </PromptInput>
+      <div className="space-y-3">
+        <p className="text-sm font-medium">What should we improve?</p>
+        <div className="flex flex-wrap gap-2">
+          {CHIPS.map((c) => (
+            <button key={c} disabled={status !== "ready"} onClick={() => send(`${c} for all three ads.`)} className="rounded-full border border-line bg-card px-3 py-1 text-sm hover:border-ink disabled:opacity-50">
+              {c}
+            </button>
+          ))}
+        </div>
+        <PromptInput onSubmit={({ text }) => send(text)}>
+          <PromptInputBody>
+            <PromptInputTextarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Give feedback…" />
+          </PromptInputBody>
+          <PromptInputFooter className="justify-end">
+            <PromptInputSubmit status={status} onStop={stop} disabled={!text.trim() && status === "ready"} />
+          </PromptInputFooter>
+        </PromptInput>
+      </div>
     </div>
   );
 }

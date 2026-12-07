@@ -1,0 +1,156 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { db } from "@/adapters/db/server";
+import { signedUrls } from "@/adapters/storage";
+import type { Kit } from "@/core/kit";
+import { LiveRefresh } from "@/components/live-refresh";
+import { CreativeDirector } from "@/features/agent/chat";
+import { loadChat } from "@/features/agent/chat-store";
+import type { Angle } from "@/features/brief";
+import { NewBriefButton } from "@/features/brief/new-brief-button";
+import type { Layers } from "@/features/composer/layers";
+import type { Hero } from "@/features/image/hero";
+import { AdTile } from "@/features/studio/ad-tile";
+import { RefineDrawer } from "@/features/studio/refine-drawer";
+import { busy, shown, type AdView } from "@/features/studio/types";
+import { AppHeader } from "../../app-header";
+
+// A revision started from here (feedback or the agent) keeps painting after the response (after()).
+export const maxDuration = 300;
+
+async function Studio({ params, searchParams }: PageProps<"/studio/[id]">) {
+  const { id } = await params;
+  const { ad: open, filter } = await searchParams;
+  const supabase = await db();
+  const { data: c } = await supabase
+    .from("campaigns")
+    .select("id, name, status, brand_id, created_at, brands!inner(kit), products(title, hero)")
+    .eq("id", id)
+    .neq("status", "archived")
+    .maybeSingle();
+  if (!c || c.status === "brief") notFound();
+  const [{ data: rows }, messages] = await Promise.all([
+    supabase
+      .from("ads")
+      .select("id, angle, variants(id, parent_id, status, png_path, approved_at, change_summary, layers, style, critic, created_at, feedback(text))")
+      .eq("campaign_id", id)
+      .order("created_at"),
+    loadChat(supabase, id),
+  ]);
+  const paths = (rows ?? []).flatMap((a) => a.variants.flatMap((v) => (v.png_path ? [v.png_path] : [])));
+  const [view, download] = await Promise.all([signedUrls(supabase, paths), signedUrls(supabase, paths, true)]);
+
+  const ads: AdView[] = (rows ?? []).map((a) => {
+    const sorted = [...a.variants].sort((x, y) => x.created_at.localeCompare(y.created_at));
+    return {
+      id: a.id,
+      angle: a.angle as unknown as Angle,
+      versions: sorted.map((v, i) => ({
+        id: v.id,
+        n: i + 1,
+        status: v.status,
+        url: v.png_path ? (view.get(v.png_path) ?? null) : null,
+        downloadUrl: v.png_path ? (download.get(v.png_path) ?? null) : null,
+        approved: !!v.approved_at,
+        changes: (v.change_summary ?? "").split("\n").filter(Boolean),
+        feedback: (sorted.find((p) => p.id === v.parent_id)?.feedback ?? []).map((f) => f.text),
+        copy: (v.layers as unknown as Layers).copy,
+        plain: v.style === "plain",
+        issues: ((v.critic as { sceneIssues?: string[] } | null)?.sceneIssues ?? []).slice(0, 3),
+      })),
+    };
+  });
+
+  const kit = c.brands.kit as Partial<Kit>;
+  const product = c.products?.title ?? "your brand";
+  const approved = ads.filter((a) => shown(a)?.approved);
+  const working = ads.some(busy);
+  const firstDone = ads.every((a) => a.versions.some((v) => v.status !== "queued" && v.status !== "generating"));
+  const intro =
+    approved.length === ads.length && ads.length
+      ? "All three are approved. Download them, or let's promote another product."
+      : firstDone
+        ? `Your campaign is ready. I explored three angles: ${ads.map((a) => a.angle.name.toLowerCase()).join(", ")}. I'd start with the ${ads[0]?.angle.name.toLowerCase()} ad.`
+        : `I'm creating three distinct ads for ${product}, one for each reason to buy. Each appears as soon as it's done, in about 30 seconds.`;
+  const listed = filter === "approved" ? ads.filter((a) => shown(a)?.approved) : ads;
+  const openAd = typeof open === "string" ? ads.find((a) => a.id === open) : undefined;
+  const base = `/studio/${id}${filter === "approved" ? "?filter=approved" : ""}`;
+  const href = (adId: string) => `/studio/${id}?${new URLSearchParams({ ...(filter === "approved" && { filter }), ad: adId })}`;
+
+  return (
+    <>
+      <AppHeader trail={`${kit.name?.value ?? ""} / ${c.name}`} />
+      {working && <LiveRefresh table="variants" />}
+      <div className="grid min-h-0 flex-1 lg:grid-cols-[1fr_360px]">
+        <main className="min-w-0 space-y-8 overflow-y-auto px-6 py-8 lg:px-10">
+          {approved.length === ads.length && ads.length > 0 && (
+            <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-ink p-6 text-paper">
+              <div>
+                <h2 className="text-2xl font-semibold">Your campaign is ready ✓</h2>
+                <p className="text-paper/70">{approved.length} approved creatives. Your brand kit is saved for the next one.</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {approved.map((a) => (
+                  <a key={a.id} href={shown(a)!.downloadUrl ?? undefined} className="rounded-full border border-paper/30 px-4 py-2 text-sm hover:border-paper">
+                    ↓ {a.angle.name}
+                  </a>
+                ))}
+                <NewBriefButton brandId={c.brand_id} label="Promote another product" quiet />
+              </div>
+            </section>
+          )}
+          <header className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="text-xs font-medium uppercase tracking-[0.2em] text-subtle">{product}</p>
+              <h1 className="mt-1 text-3xl font-semibold tracking-tight">Three reasons to buy.</h1>
+              <p className="mt-1 text-sm text-subtle">
+                {working ? `Creating your campaign · ${ads.filter((a) => shown(a)).length} of ${ads.length} complete` : "Ready for review"}
+              </p>
+            </div>
+            <nav className="flex items-center gap-2 text-sm">
+              <Link href={`/studio/${id}`} className={`rounded-full px-3 py-1.5 ${filter !== "approved" ? "bg-ink text-paper" : "border border-line"}`}>
+                All {ads.length}
+              </Link>
+              <Link href={`/studio/${id}?filter=approved`} className={`rounded-full px-3 py-1.5 ${filter === "approved" ? "bg-ink text-paper" : "border border-line"}`}>
+                Approved {approved.length}
+              </Link>
+              <Link href={`/discover/${c.brand_id}`} className="ml-2 text-subtle hover:text-ink">
+                Brand kit ↗
+              </Link>
+            </nav>
+          </header>
+          <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
+            {listed.map((ad) => (
+              <AdTile key={ad.id} ad={ad} index={ads.indexOf(ad)} href={href(ad.id)} />
+            ))}
+          </div>
+          {!listed.length && <p className="text-subtle">Nothing approved yet.</p>}
+        </main>
+        <aside className="border-line bg-card px-6 py-8 lg:sticky lg:top-0 lg:h-[calc(100dvh-4rem)] lg:border-l">
+          <CreativeDirector
+            campaignId={id}
+            initialMessages={messages}
+            intro={intro}
+            steps={[
+              { label: "Creative plan", done: true },
+              { label: `Product selected: ${product}`, done: true },
+              { label: "Generating ads", done: firstDone && !working },
+            ]}
+          />
+        </aside>
+      </div>
+      {openAd && <RefineDrawer ad={openAd} close={base} productPhoto={(c.products?.hero as Hero | null)?.src ?? null} />}
+    </>
+  );
+}
+
+export default function StudioPage(props: PageProps<"/studio/[id]">) {
+  return (
+    <div className="flex min-h-dvh flex-col">
+      <Suspense fallback={<p className="p-10 text-subtle">Loading…</p>}>
+        <Studio {...props} />
+      </Suspense>
+    </div>
+  );
+}

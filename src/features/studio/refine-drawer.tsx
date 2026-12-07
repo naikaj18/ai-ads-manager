@@ -1,0 +1,174 @@
+"use client";
+import { ArrowUpRight, Download } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { refineAd, setApproved } from "./actions";
+import { busy, type AdView, type VersionView } from "./types";
+
+const CHIPS = ["More premium", "Larger product", "More minimal", "Bolder colors"];
+
+function Preview({ v, label }: { v: VersionView; label: string }) {
+  return (
+    <figure className="flex flex-col items-center gap-2">
+      <div className="aspect-[9/16] w-full max-w-64 overflow-hidden rounded-2xl border border-line bg-card shadow-sm">
+        {v.url && <img src={v.url} alt={v.copy.headline} className="size-full object-cover" />}
+      </div>
+      <figcaption className="text-center text-sm">
+        <span className="font-medium">Version {v.n}</span> <span className="text-subtle">· {label}</span>
+        {v.approved && <span className="ml-2 text-ok">✓ Approved</span>}
+      </figcaption>
+    </figure>
+  );
+}
+
+interface Props {
+  ad: AdView;
+  close: string;
+  productPhoto: string | null;
+}
+
+/**
+ * Refine one ad without leaving the studio. Typed copy applies exactly as written; chips and feedback go to the
+ * agent, which revises the brief behind the ad. The last two versions sit side by side with what changed.
+ */
+export function RefineDrawer({ ad, close, productPhoto }: Props) {
+  const router = useRouter();
+  const [chips, setChips] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const ready = ad.versions.filter((v) => v.status === "ready");
+  const latest = ready.at(-1);
+  const previous = ready.at(-2);
+  const working = busy(ad) || pending;
+  const failed = ad.versions.at(-1)?.status === "failed";
+
+  const submit = (form: FormData) => {
+    if (!latest) return;
+    const text = (k: string) => String(form.get(k) ?? "").trim();
+    const feedback = [...chips, text("feedback")].filter(Boolean).join(". ");
+    const copy = { headline: text("headline"), description: text("description"), cta: text("cta") };
+    const changed = Object.fromEntries(Object.entries(copy).filter(([k, val]) => val && val !== latest.copy[k as keyof typeof copy]));
+    if (!feedback && !Object.keys(changed).length) return setError("Change the copy, pick a chip or write what to change.");
+    start(async () => {
+      try {
+        await refineAd(ad.id, { feedback, copy: changed });
+        setChips([]);
+        setError(null);
+      } catch {
+        setError("That didn't work. Try again.");
+      }
+    });
+  };
+
+  const approve = (v: VersionView) => start(() => setApproved(v.id, !v.approved));
+  const field = "w-full rounded-xl border border-line bg-paper px-3 py-2 outline-none focus:border-ink disabled:opacity-60";
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && router.replace(close, { scroll: false })}>
+      <DialogContent className="max-h-[94dvh] gap-0 overflow-y-auto p-0 sm:max-w-6xl">
+        <div className="flex items-center justify-between border-b border-line px-6 py-4">
+          <button onClick={() => router.replace(close, { scroll: false })} className="text-sm text-subtle hover:text-ink">
+            ← Back to campaign
+          </button>
+          <DialogTitle className="text-base font-medium">{ad.angle.name}</DialogTitle>
+          <span className="w-28" />
+        </div>
+        <DialogDescription className="sr-only">Refine this ad, compare versions and approve one.</DialogDescription>
+        <div className="grid lg:grid-cols-[1.4fr_1fr]">
+          <section className="space-y-6 border-line p-6 lg:border-r">
+            {latest ? (
+              <div className={`grid gap-6 ${previous ? "grid-cols-2" : "grid-cols-1"}`}>
+                {previous && <Preview v={previous} label="Previous" />}
+                <Preview v={latest} label={previous ? "Latest" : "9:16"} />
+              </div>
+            ) : (
+              <p className="py-24 text-center text-subtle">{failed ? "This ad couldn't be made. Try again from the gallery." : "The first version is still being created…"}</p>
+            )}
+            {previous && latest && (
+              <div className="flex justify-center gap-3">
+                <button disabled={pending} onClick={() => approve(previous)} className="rounded-full border border-line px-4 py-2 text-sm hover:border-ink disabled:opacity-60">
+                  {previous.approved ? "Unapprove" : `Use version ${previous.n}`}
+                </button>
+                <button disabled={pending} onClick={() => approve(latest)} className="rounded-full bg-ink px-4 py-2 text-sm text-paper hover:bg-ok disabled:opacity-60">
+                  {latest.approved ? "Unapprove" : `✓ Approve version ${latest.n}`}
+                </button>
+              </div>
+            )}
+            {latest && latest.n > 1 && (
+              <div className="rounded-2xl border border-line bg-paper p-5">
+                <h3 className="text-xs font-medium uppercase tracking-[0.2em] text-subtle">What changed</h3>
+                <ul className="mt-3 space-y-1.5">
+                  {latest.changes.map((c) => (
+                    <li key={c}>✓ {c}</li>
+                  ))}
+                </ul>
+                {latest.feedback.length > 0 && <p className="mt-3 text-sm text-subtle">Based on your feedback: “{latest.feedback.join(" ")}”</p>}
+              </div>
+            )}
+            {latest?.issues.length ? <p className="text-sm text-subtle">Reviewer note: {latest.issues.join(" ")}</p> : null}
+            <div className="flex items-center justify-between gap-4">
+              {productPhoto && (
+                <div className="flex items-center gap-3 text-sm text-subtle">
+                  <img src={productPhoto} alt="" className="size-14 rounded-lg border border-line bg-white object-contain" />
+                  Original product photo
+                </div>
+              )}
+              {latest?.downloadUrl && (
+                <a href={latest.downloadUrl} className="flex items-center gap-2 rounded-full border border-line px-4 py-2 text-sm hover:border-ink">
+                  <Download className="size-4" aria-hidden /> Download
+                </a>
+              )}
+            </div>
+          </section>
+          <form key={latest?.id} action={submit} className="space-y-5 p-6">
+            <div>
+              <h3 className="text-lg font-semibold">Refine this creative</h3>
+              <p className="text-sm text-subtle">What would you change?</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {CHIPS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  aria-pressed={chips.includes(c)}
+                  disabled={working}
+                  onClick={() => setChips(chips.includes(c) ? chips.filter((x) => x !== c) : [...chips, c])}
+                  className={`rounded-full border px-3 py-1.5 text-sm disabled:opacity-60 ${chips.includes(c) ? "border-ink bg-ink text-paper" : "border-line hover:border-ink"}`}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+            <label className="block space-y-1 text-sm">
+              Headline
+              <textarea name="headline" rows={2} defaultValue={latest?.copy.headline} disabled={working} className={field} />
+            </label>
+            <label className="block space-y-1 text-sm">
+              Description
+              <input name="description" defaultValue={latest?.copy.description} disabled={working} className={field} />
+            </label>
+            <label className="block space-y-1 text-sm">
+              Call to action
+              <input name="cta" defaultValue={latest?.copy.cta} disabled={working} className={field} />
+            </label>
+            <label className="block space-y-1 text-sm">
+              Additional feedback
+              <textarea name="feedback" rows={3} disabled={working} placeholder="e.g. make the background more premium with softer lighting" className={field} />
+            </label>
+            {error && <p className="text-sm text-red-700">{error}</p>}
+            <button disabled={working || !latest} className="flex w-full items-center justify-center gap-2 rounded-full bg-signal py-3 font-medium text-white hover:bg-signal/90 disabled:opacity-60">
+              {working ? `Creating version ${(ad.versions.at(-1)?.n ?? 0) + (busy(ad) ? 0 : 1)}…` : "Generate revision"} <ArrowUpRight className="size-4" aria-hidden />
+            </button>
+            {latest && (
+              <button type="button" disabled={pending} onClick={() => approve(latest)} className="w-full rounded-full border border-line py-3 hover:border-ink disabled:opacity-60">
+                {latest.approved ? "Unapprove this version" : "✓ Approve this version"}
+              </button>
+            )}
+            <p className="text-xs text-subtle">Copy and size changes are ready in seconds. A new background takes about 20 seconds.</p>
+          </form>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
