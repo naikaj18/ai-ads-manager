@@ -5,13 +5,13 @@ import type { Db } from "@/adapters/db/server";
 import type { Json } from "@/adapters/db/types";
 import { MODELS } from "@/adapters/llm";
 import type { Kit } from "@/core/kit";
-import { priceTag } from "@/features/composer/layers";
+import { priceTag, tidyHeadline } from "@/features/composer/layers";
 import { findHero, type Hero } from "@/features/image/hero";
 
 export const Angle = z.object({
   name: z.string().describe("The reason to buy in 1-2 words, e.g. Functionality, Personal style, Everyday life."),
   tagline: z.string().describe("3-4 words, e.g. 'Sell the benefit.'"),
-  headline: z.string().describe("At most 40 characters, in the brand voice. At most one line break (\\n). No emoji."),
+  headline: z.string().describe("At most 40 characters, in the brand voice. At most one line break (\\n), only between two complete phrases (e.g. 'Cute case.\\nSerious grip.'). No emoji."),
   description: z.string().describe("One supporting line, at most 60 characters. No emoji."),
   cta: z.string().describe("Button text, 1-3 words, at most 18 characters."),
   scene: z.string().describe("At most 350 characters. The background photo only: setting, surface, light, colors, props, mood. No products, people, hands or text."),
@@ -108,7 +108,7 @@ export async function writeBrief(supabase: Db, brand: { id: string; kit: Json },
   const lead = best >= 0 ? best : heroes.findIndex((h) => h !== null);
   const productId = lead >= 0 ? picked[lead] : null;
   return {
-    brief: { note: output.note, candidates: picked.filter((_, i) => heroes[i] !== null), recommended: productId, angles: output.angles.slice(0, 3) },
+    brief: { note: output.note, candidates: picked.filter((_, i) => heroes[i] !== null), recommended: productId, angles: output.angles.slice(0, 3).map((a) => ({ ...a, headline: tidyHeadline(a.headline) })) },
     productId,
   };
 }

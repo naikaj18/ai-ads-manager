@@ -2,10 +2,10 @@ import "server-only";
 import { generateText, Output } from "ai";
 import { z } from "zod";
 import { MODELS } from "@/adapters/llm";
-import type { Layers } from "@/features/composer/layers";
+import { tidyHeadline, type Layers } from "@/features/composer/layers";
 
 const Revision = z.object({
-  headline: z.string().describe("At most 40 characters, at most one line break (\\n). No emoji."),
+  headline: z.string().describe("At most 40 characters, at most one line break (\\n), only between two complete phrases. No emoji."),
   description: z.string().describe("At most 60 characters. No emoji."),
   cta: z.string().describe("1-3 words, at most 18 characters."),
   scene: z.string().describe("The background description. Return it unchanged, character for character, unless the feedback is about the look."),
@@ -40,7 +40,7 @@ export async function revise(l: Layers, feedback: string[], voice: string | null
   const keep = (k: "headline" | "description" | "cta") => (l.locked[k] ? l.copy[k] : output[k]);
   return {
     ...output,
-    headline: keep("headline"),
+    headline: l.locked.headline ? l.copy.headline : tidyHeadline(output.headline),
     description: keep("description"),
     cta: keep("cta"),
     productScale: Math.min(1.2, Math.max(0.7, output.productScale)),

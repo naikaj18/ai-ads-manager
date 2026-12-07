@@ -73,6 +73,9 @@ const SIZES = [128, 112, 98, 86, 76];
 const TEXT_W = CANVAS.w - 2 * MARGIN;
 
 /** Largest headline size whose wrapped lines fit in 3 lines and 280px (bold sans ≈ 0.55em per character). */
+/** A model's line break that strands one word ("…your gut\nback.") reads as a mistake: join it. Typed headlines keep theirs. */
+export const tidyHeadline = (headline: string) => headline.replace(/\n(?=\S+$)/, " ");
+
 export function headlineSize(text: string) {
   const lines = (size: number) => text.split("\n").reduce((n, part) => n + Math.max(1, Math.ceil((part.length * size * 0.55) / TEXT_W)), 0);
   return SIZES.find((size) => lines(size) <= 3 && lines(size) * size <= 280) ?? SIZES.at(-1)!;

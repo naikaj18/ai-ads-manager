@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CANVAS, headlineSize, priceTag, productBox, textBottom } from "./layers";
+import { CANVAS, headlineSize, priceTag, productBox, textBottom, tidyHeadline } from "./layers";
 
 describe("priceTag", () => {
   it("shows the was-price only for a real discount", () => {
@@ -30,5 +30,12 @@ describe("layout", () => {
   it("grows a wide product when asked for a larger one", () => {
     const wide = { width: 1200, height: 500 };
     expect(productBox({ path: "p", kind: "cutout", scale: 1.2 }, wide, copy).width).toBeGreaterThan(productBox({ path: "p", kind: "cutout", scale: 1 }, wide, copy).width);
+  });
+});
+
+describe("tidyHeadline", () => {
+  it("joins a break that strands one word, keeps a break between phrases", () => {
+    expect(tidyHeadline("Soda that loves your gut\nback.")).toBe("Soda that loves your gut back.");
+    expect(tidyHeadline("Cute case.\nSerious grip.")).toBe("Cute case.\nSerious grip.");
   });
 });
