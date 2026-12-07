@@ -2,7 +2,9 @@ import type { Kit } from "@/core/kit";
 import type { Brief } from ".";
 import { BrandCard } from "./brand-card";
 import { BriefActions } from "./brief-actions";
-import { ProductChooser, type Candidate } from "./product-chooser";
+import type { Candidate } from "./candidate";
+import { CatalogBrowser } from "./catalog-browser";
+import { ProductChooser } from "./product-chooser";
 
 interface Props {
   brandId: string;
@@ -11,10 +13,12 @@ interface Props {
   brief: Brief;
   products: Candidate[];
   selected: string | null;
+  /** Product types with their counts. */
+  types: [string, number][];
 }
 
 /** The first checkpoint: the agent pitches, the marketer adjusts or approves. Nothing is generated before this. */
-export function BriefView({ brandId, campaignId, kit, brief, products, selected }: Props) {
+export function BriefView({ brandId, campaignId, kit, brief, products, selected, types }: Props) {
   return (
     <div className="space-y-12">
       <header className="space-y-3">
@@ -29,7 +33,10 @@ export function BriefView({ brandId, campaignId, kit, brief, products, selected 
             <span className="text-subtle">01 /</span> Choose your hero product
           </h2>
           <ProductChooser campaignId={campaignId} products={products} selected={selected} recommended={brief.recommended} />
-          <p className="text-xs text-subtle">Ads use the store&apos;s original product photos, never a redrawn product.</p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-subtle">Ads use the store&apos;s original product photos, never a redrawn product.</p>
+            <CatalogBrowser brandId={brandId} campaignId={campaignId} types={types} />
+          </div>
         </section>
       )}
       <section className="space-y-4">

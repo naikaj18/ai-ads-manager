@@ -5,13 +5,13 @@ import type { ProductImage } from "@/core/catalog";
 import type { Kit } from "@/core/kit";
 import { LiveRefresh } from "@/components/live-refresh";
 import { Stepper } from "@/components/stepper";
-import type { Brief } from "@/features/brief";
+import { productTypes, type Brief } from "@/features/brief";
 import { BrandCard } from "@/features/brief/brand-card";
 import { BriefView } from "@/features/brief/brief-view";
 import { NewBriefButton } from "@/features/brief/new-brief-button";
 import { retryResearch } from "@/features/research/actions";
 import { ResearchProgress } from "@/features/research/progress";
-import type { Hero } from "@/features/image/hero";
+import { toCandidate } from "@/features/brief/candidate";
 import { AppHeader } from "../../app-header";
 
 // Rewriting the brief and starting the ads run here: the brief call plus product photo checks.
@@ -63,16 +63,18 @@ async function Discover({ params }: { params: Promise<{ id: string }> }) {
     );
 
   const brief = campaign.brief as unknown as Brief;
-  const { data: candidates } = await supabase.from("products").select("id, title, price, compare_at_price, currency, hero, images").in("id", brief.candidates);
+  const [{ data: candidates }, types] = await Promise.all([
+    supabase.from("products").select("id, title, price, compare_at_price, currency, hero, images").in("id", brief.candidates),
+    productTypes(supabase, brand.id),
+  ]);
   const products = brief.candidates.flatMap((cid) => {
     const p = candidates?.find((c) => c.id === cid);
-    const hero = p?.hero as Hero | null;
-    return p ? [{ ...p, photo: hero?.src ?? (p.images as ProductImage[])[0]?.src ?? null, clean: hero?.kind === "cutout" }] : [];
+    return p ? [toCandidate(p)] : [];
   });
   return (
     <>
       <Stepper at="Create" />
-      <BriefView brandId={brand.id} campaignId={campaign.id} kit={kit} brief={brief} products={products} selected={campaign.product_id} />
+      <BriefView brandId={brand.id} campaignId={campaign.id} kit={kit} brief={brief} products={products} selected={campaign.product_id} types={types} />
     </>
   );
 }

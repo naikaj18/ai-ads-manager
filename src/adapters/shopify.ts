@@ -45,12 +45,19 @@ function toProduct(origin: string, p: ShopifyProduct): StoreProduct {
   };
 }
 
-/** Null when the site isn't a Shopify store. Reads the first 250 products. */
+/** The feed serves 250 products a page: up to 2,000. */
+const PAGES = 8;
+
+/** Null when the site isn't a Shopify store. */
 export async function fetchShopify(origin: string) {
   const meta = await getJson(`${origin}/meta.json`);
   if (!meta?.myshopify_domain) return null;
-  const feed = await getJson(`${origin}/products.json?limit=250`);
-  const products: ShopifyProduct[] = feed?.products ?? [];
+  const products: ShopifyProduct[] = [];
+  for (let page = 1; page <= PAGES; page++) {
+    const batch: ShopifyProduct[] = (await getJson(`${origin}/products.json?limit=250&page=${page}`))?.products ?? [];
+    products.push(...batch);
+    if (batch.length < 250) break;
+  }
   return {
     meta: { name: meta.name, description: meta.description, currency: meta.currency, country: meta.country } as StoreMeta,
     products: products.map((p) => toProduct(origin, p)),

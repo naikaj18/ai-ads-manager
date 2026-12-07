@@ -5,25 +5,63 @@ import { z } from "zod";
 import { track } from "@/adapters/db/events";
 import { db } from "@/adapters/db/server";
 import type { Json } from "@/adapters/db/types";
+import { findHero } from "@/features/image/hero";
 import { editKit } from "@/features/research/kit-edit";
 import { createAds } from "@/features/studio/generate";
-import { draftCampaign, writeBrief, type Brief } from ".";
+import { anglesFor, draftCampaign, writeBrief, type Brief } from ".";
+import { PAGE, toCandidate } from "./candidate";
 
 const id = z.string().uuid();
 const hex = z.string().regex(/^#[0-9a-f]{6}$/i);
 
 async function draft(campaignId: string) {
   const supabase = await db();
-  const { data, error } = await supabase.from("campaigns").select("id, brand_id, brief, status, brands!inner(id, kit)").eq("id", id.parse(campaignId)).single();
+  const { data, error } = await supabase
+    .from("campaigns")
+    .select("id, brand_id, brief, status, product_id, direction, brands!inner(id, kit)")
+    .eq("id", id.parse(campaignId))
+    .single();
   if (error) throw new Error("Campaign not found.");
   return { supabase, campaign: data };
 }
 
-export async function chooseProduct(campaignId: string, productId: string) {
+const PRODUCT = "id, workspace_id, title, product_type, price, compare_at_price, currency, images, hero";
+
+/**
+ * Any product of the brand can lead. One without an ad photo yet gets it now, and one of another product type than
+ * the current hero gets three angles written for it. Returns why a product can't be used.
+ */
+export async function chooseProduct(campaignId: string, productId: string): Promise<string | null> {
   const { supabase, campaign } = await draft(campaignId);
-  if (!(campaign.brief as unknown as Brief).candidates.includes(id.parse(productId))) throw new Error("Pick one of the suggested products.");
-  await supabase.from("campaigns").update({ product_id: productId }).eq("id", campaign.id);
+  const [{ data: p, error }, { data: current }] = await Promise.all([
+    supabase.from("products").select(PRODUCT).eq("id", id.parse(productId)).eq("brand_id", campaign.brand_id).single(),
+    campaign.product_id ? supabase.from("products").select("product_type").eq("id", campaign.product_id).single() : { data: null },
+  ]);
+  if (error) throw new Error("Product not found.");
+  if (!p.hero && !(await findHero(supabase, p).catch(() => null))) return "This product has no photo that works in an ad. Pick another one.";
+  const brief = campaign.brief as unknown as Brief;
+  const rewritten = current?.product_type !== p.product_type ? await anglesFor(campaign.brands.kit, campaign.direction, p) : null;
+  const next: Brief = {
+    ...brief,
+    candidates: brief.candidates.includes(p.id) ? brief.candidates : [...brief.candidates, p.id],
+    ...(rewritten && { angles: rewritten.angles, note: rewritten.note }),
+  };
+  await supabase.from("campaigns").update({ product_id: p.id, brief: next as unknown as NonNullable<Json> }).eq("id", campaign.id);
+  await track(supabase, "product_chosen", { campaignId, suggested: brief.candidates.includes(p.id), rewritten: !!rewritten });
   refresh();
+  return null;
+}
+
+/** "Browse all products": the whole catalog, searched by title and filtered by type. */
+export async function browseProducts(brandId: string, query: string, type: string | null) {
+  const text = z.string().trim().max(80).parse(query);
+  const supabase = await db();
+  let q = supabase.from("products").select(PRODUCT).eq("brand_id", id.parse(brandId)).eq("available", true).order("title").limit(PAGE);
+  if (text) q = q.ilike("title", `%${text.replace(/[\\%_]/g, "\\$&")}%`);
+  if (type !== null) q = q.eq("product_type", z.string().max(120).parse(type));
+  const { data, error } = await q;
+  if (error) throw new Error(error.message);
+  return data.map(toCandidate);
 }
 
 /** "Adjust direction": the marketer says what to change and the agent rewrites the brief. */

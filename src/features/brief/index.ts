@@ -14,7 +14,11 @@ export const Angle = z.object({
   headline: z.string().describe("At most 40 characters, in the brand voice. At most one line break (\\n), only between two complete phrases (e.g. 'Cute case.\\nSerious grip.'). No emoji."),
   description: z.string().describe("One supporting line, at most 60 characters. No emoji."),
   cta: z.string().describe("Button text, 1-3 words, at most 18 characters."),
-  scene: z.string().describe("At most 350 characters. The background photo only: setting, surface, light, colors, props, mood. No products, people, hands or text."),
+  scene: z
+    .string()
+    .describe(
+      "At most 350 characters. The photo the product is placed in: a specific setting that tells this reason to buy (e.g. a rain-wet stone step at dusk for a waterproof boot), its surface, light, colors, a few props and mood. Each angle a different setting. No products, people, hands or text.",
+    ),
   audience: z.string().describe("Who this ad speaks to, one sentence."),
   hypothesis: z.string().describe("Why this should make them buy, one sentence."),
 });
@@ -24,12 +28,12 @@ const Plan = z.object({
   products: z
     .array(z.string())
     .describe(
-      "4 product ids from the list, best first: items that can lead a campaign (a flagship-looking product with a real price), varied enough to give a choice. Pick from what the brand is known for (a coffee brand's coffee, not its mugs or apparel) unless the marketer's direction says otherwise.",
+      "4 product ids from the list, all with a real price. The first leads the campaign: a flagship from what the brand is known for (a coffee brand's coffee, not its mugs or apparel) unless the marketer's direction says otherwise. The other three show the range: other product types where the list has them, otherwise other styles.",
     ),
   angles: z
     .array(Angle)
     .describe(
-      "Exactly 3 different reasons to buy, e.g. a functional benefit, personal style or identity, an everyday moment. Each must fit any of the 4 products: talk about the product type and its benefit, never one product's name, color or pattern.",
+      "Exactly 3 different reasons to buy the first product, e.g. a functional benefit, personal style or identity, an everyday moment. Talk about its product type and benefit, never its name, color or pattern, so each also fits other products of that type.",
     ),
   note: z.string().describe("One or two sentences to the marketer, first person, on why these three angles. Don't name a product."),
 });
@@ -64,20 +68,7 @@ export function sample<T extends Row>(rows: T[], n = 40) {
   return out;
 }
 
-/**
- * The creative brief: the agent recommends a hero product and three reasons to buy, before any image is made.
- * The model only picks from real product ids; the recommendation then prefers the product with the best ad photo.
- */
-export async function writeBrief(supabase: Db, brand: { id: string; kit: Json }, direction: string | null): Promise<{ brief: Brief; productId: string | null }> {
-  const { data, error } = await supabase
-    .from("products")
-    .select("id, workspace_id, title, product_type, price, compare_at_price, currency, images, hero")
-    .eq("brand_id", brand.id)
-    .eq("available", true)
-    .limit(300);
-  if (error) throw new Error(error.message);
-  const usable = sample(data.filter((p) => (p.images as unknown[]).length > 0));
-  const kit = brand.kit as Partial<Kit>;
+async function plan(kit: Partial<Kit>, direction: string | null, usable: Row[]) {
   const { output } = await generateText({
     model: MODELS.smart,
     instructions: [
@@ -96,6 +87,27 @@ export async function writeBrief(supabase: Db, brand: { id: string; kit: Json },
     maxRetries: 1,
     abortSignal: AbortSignal.timeout(60_000),
   });
+  return { ...output, angles: output.angles.slice(0, 3).map((a) => ({ ...a, headline: tidyHeadline(a.headline) })) };
+}
+
+/** Three new angles for a hero the marketer picked from another product type: the old ones were written for a different product. */
+export const anglesFor = (kit: Json, direction: string | null, hero: Row) => plan(kit as Partial<Kit>, direction, [hero]);
+
+/**
+ * The creative brief: the agent recommends a hero product and three reasons to buy, before any image is made.
+ * The model only picks from real product ids; the recommendation then prefers the product with the best ad photo.
+ */
+export async function writeBrief(supabase: Db, brand: { id: string; kit: Json }, direction: string | null): Promise<{ brief: Brief; productId: string | null }> {
+  const { data, error } = await supabase
+    .from("products")
+    .select("id, workspace_id, title, product_type, price, compare_at_price, currency, images, hero")
+    .eq("brand_id", brand.id)
+    .eq("available", true)
+    .limit(1000); // the API's cap per request: plenty to sample from, and "Browse all products" searches the rest
+  if (error) throw new Error(error.message);
+  const usable = sample(data.filter((p) => (p.images as unknown[]).length > 0));
+  const kit = brand.kit as Partial<Kit>;
+  const output = await plan(kit, direction, usable);
   const byId = new Map(usable.map((p) => [p.id, p]));
   const picked = [...new Set([...output.products.filter((id) => byId.has(id)), ...usable.map((p) => p.id)])].slice(0, 4);
   const heroes = await Promise.all(
@@ -104,13 +116,24 @@ export async function writeBrief(supabase: Db, brand: { id: string; kit: Json },
       return (p.hero as Hero | null) ?? (await findHero(supabase, p).catch((e) => (console.error("hero photo failed", id, e), null)));
     }),
   );
-  const best = heroes.findIndex((h) => h?.kind === "cutout");
+  // The angles are written for the first pick: lead with its type, a clean product shot first.
+  const type = (i: number) => byId.get(picked[i])?.product_type;
+  const best = heroes.findIndex((h, i) => h?.kind === "cutout" && type(i) === type(0));
   const lead = best >= 0 ? best : heroes.findIndex((h) => h !== null);
   const productId = lead >= 0 ? picked[lead] : null;
-  return {
-    brief: { note: output.note, candidates: picked.filter((_, i) => heroes[i] !== null), recommended: productId, angles: output.angles.slice(0, 3).map((a) => ({ ...a, headline: tidyHeadline(a.headline) })) },
-    productId,
-  };
+  const { angles, note } = lead > 0 && type(lead) !== type(0) ? await plan(kit, direction, [byId.get(productId!)!]) : output;
+  return { brief: { note, candidates: picked.filter((_, i) => heroes[i] !== null), recommended: productId, angles }, productId };
+}
+
+/** The catalog's product types with their counts, biggest first (the API serves at most 1,000 rows a request). */
+export async function productTypes(supabase: Db, brandId: string) {
+  const counts = new Map<string, number>();
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from("products").select("product_type").eq("brand_id", brandId).eq("available", true).range(from, from + 999);
+    if (error) throw new Error(error.message);
+    for (const { product_type: t } of data) counts.set(t ?? "", (counts.get(t ?? "") ?? 0) + 1);
+    if (data.length < 1000) return [...counts].sort((a, b) => b[1] - a[1]);
+  }
 }
 
 /** A draft campaign holding the brief: nothing is generated until the marketer approves it. */

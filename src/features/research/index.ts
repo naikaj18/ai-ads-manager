@@ -84,6 +84,8 @@ function buildKit(raw: Raw, p: Profile | null): Kit {
   };
 }
 
+const PRODUCT_BATCH = 100;
+
 export const STEPS = ["store", "identity", "products", "positioning", "strategy"] as const;
 
 /**
@@ -100,24 +102,24 @@ export async function research(db: SupabaseClient<Database>, brand: BrandRow) {
     const raw = await collectCached(brand.domain, brand.url);
     let kit = mergeKit(brand.kit as Partial<Kit>, buildKit(raw, null));
     await step(2, { kit: kit as unknown as NonNullable<Json> });
-    if (raw.products.length) {
-      const { error } = await db.from("products").upsert(
-        raw.products.map((p) => ({
-          brand_id: brand.id,
-          external_id: p.externalId,
-          title: p.title,
-          description: p.description,
-          url: p.url,
-          product_type: p.productType,
-          tags: p.tags,
-          price: p.price,
-          compare_at_price: p.compareAtPrice,
-          currency: raw.shopify?.meta.currency ?? null,
-          available: p.available,
-          images: p.images,
-        })),
-        { onConflict: "brand_id,external_id" },
-      );
+    // ~270 KB batches, each tried twice: requests of a few megabytes to the database drop under load.
+    for (let i = 0; i < raw.products.length; i += PRODUCT_BATCH) {
+      const rows = raw.products.slice(i, i + PRODUCT_BATCH).map((p) => ({
+        brand_id: brand.id,
+        external_id: p.externalId,
+        title: p.title,
+        description: p.description,
+        url: p.url,
+        product_type: p.productType,
+        tags: p.tags,
+        price: p.price,
+        compare_at_price: p.compareAtPrice,
+        currency: raw.shopify?.meta.currency ?? null,
+        available: p.available,
+        images: p.images,
+      }));
+      const save = () => db.from("products").upsert(rows, { onConflict: "brand_id,external_id" });
+      const { error } = await save().then((r) => (r.error ? save() : r));
       if (error) throw new Error(`Saving products failed: ${error.message}`);
     }
     await step(3);

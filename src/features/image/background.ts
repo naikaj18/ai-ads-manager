@@ -34,6 +34,7 @@ export function aroundPrompt(scene: string, feedback: string[]) {
     "Turn the blank canvas into a high-end commercial product photograph built around this exact product:",
     scene,
     "Keep the product exactly as it is: same position, size, angle, shape, colors and printing. Do not redraw, move, resize, recolor, crop or duplicate it, and put nothing in front of it.",
+    "Match the camera to how the product was photographed: an item shot from above (clothing laid flat, a wallet) lies flat on a surface seen from above; an item shot from the side stands on a surface seen from the side. Adapt the setting to that camera angle.",
     "It rests on a real surface with a soft, realistic contact shadow, and the scene's light direction, color temperature and perspective match the light already on the product. Choose colors that flatter it.",
     "The upper part shows the same setting, softly out of focus and uncluttered, because a headline sits there.",
     "One continuous photograph. No text, letters or logos, no people or hands, no other products and no second copy of this product.",
