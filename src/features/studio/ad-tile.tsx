@@ -34,7 +34,7 @@ export function AdTile({ ad, index, href }: { ad: AdView; index: number; href: s
       </div>
       <p className="flex items-center gap-2 text-xs text-subtle">
         <span className={`size-2 rounded-full ${v?.approved ? "bg-ok" : working ? "animate-pulse bg-signal" : "bg-subtle"}`} />
-        {v?.approved ? "Approved" : working ? "Generating" : latest?.status === "failed" ? "Failed" : "Draft"}
+        {v?.approved ? "Approved" : working ? "Generating" : latest?.status === "failed" ? (v ? "Last revision failed" : "Failed") : "Draft"}
       </p>
       <div className="flex flex-wrap gap-2">
         {latest?.status === "failed" && !v ? (

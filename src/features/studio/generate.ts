@@ -75,8 +75,9 @@ async function paintVariant(supabase: Db, id: string) {
     const painted = await paintBackground(prompt).catch((e) => console.error("background failed, using plain", id, e));
     const background = painted ?? (await plainBackground(l.background.color));
     const base = `${v.workspace_id}/${id}`;
-    const layers: Layers = { ...l, background: { ...l.background, path: `${base}/background.png` } };
-    await put(supabase, layers.background.path!, background);
+    // Kept only to redraw later versions: a JPEG is a tenth of the PNG's size.
+    const layers: Layers = { ...l, background: { ...l.background, path: `${base}/background.jpg` } };
+    await put(supabase, layers.background.path!, await sharp(background).jpeg({ quality: 92 }).toBuffer());
     const png = await draw(supabase, layers, background, `${base}/ad.png`);
     const style = painted ? "scene" : "plain";
     await supabase
@@ -137,15 +138,14 @@ export async function createAds(supabase: Db, campaignId: string) {
   await track(supabase, "generation_started", { campaignId, ads: variants.length });
 }
 
-async function newest(supabase: Db, adId: string) {
-  const { data, error } = await supabase
+/** The ad's newest version, or its newest finished one: a revision builds on the last version that worked. */
+async function newest(supabase: Db, adId: string, finished = false) {
+  const query = supabase
     .from("variants")
     .select("id, ad_id, workspace_id, layers, style, background_path, status, ads!inner(campaign_id, campaigns!inner(brands!inner(kit)))")
-    .eq("ad_id", adId)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .single();
-  if (error) throw new Error("This ad has no version yet.");
+    .eq("ad_id", adId);
+  const { data, error } = await (finished ? query.eq("status", "ready") : query).order("created_at", { ascending: false }).limit(1).single();
+  if (error) throw new Error(finished ? "This ad has no finished version yet." : "This ad has no version yet.");
   return { ...data, layers: data.layers as unknown as Layers, kit: data.ads.campaigns.brands.kit as Partial<Kit> };
 }
 
@@ -174,7 +174,7 @@ export interface Refinement {
  * rewrites copy, background brief and product size; only a changed look paints a new background.
  */
 export async function refine(supabase: Db, adId: string, { feedback, copy = {} }: Refinement) {
-  const parent = await newest(supabase, adId);
+  const parent = await newest(supabase, adId, true);
   const edited = (Object.keys(copy) as (keyof Layers["copy"])[]).filter((k) => copy[k] && copy[k] !== parent.layers.copy[k]);
   let layers: Layers = {
     ...parent.layers,

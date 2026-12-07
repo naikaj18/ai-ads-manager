@@ -106,6 +106,7 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
                 {latest.feedback.length > 0 && <p className="mt-3 text-sm text-subtle">Based on your feedback: “{latest.feedback.join(" ")}”</p>}
               </div>
             )}
+            {failed && latest && <p className="text-sm text-red-700">Version {ad.versions.at(-1)!.n} couldn&apos;t be made. Generate the revision again.</p>}
             {latest?.issues.length ? <p className="text-sm text-subtle">Reviewer note: {latest.issues.join(" ")}</p> : null}
             <div className="flex items-center justify-between gap-4">
               {productPhoto && (

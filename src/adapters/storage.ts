@@ -5,10 +5,13 @@ import type { Db } from "./db/server";
 const bucket = (supabase: Db) => supabase.storage.from("ads");
 const TTL_S = 60 * 60;
 
-export async function put(supabase: Db, path: string, png: Buffer) {
-  const upload = () => bucket(supabase).upload(path, png, { contentType: "image/png", upsert: true });
-  // One retry: a dropped connection shouldn't fail a whole ad.
-  const { error } = await upload().then((r) => (r.error ? upload() : r));
+const RETRY_MS = 1500;
+
+/** A .jpg path is stored as JPEG, anything else as PNG. */
+export async function put(supabase: Db, path: string, image: Buffer) {
+  const upload = () => bucket(supabase).upload(path, image, { contentType: path.endsWith(".jpg") ? "image/jpeg" : "image/png", upsert: true });
+  // Storage drops some large uploads under load (EPIPE, "other side closed"): one retry after a pause.
+  const { error } = await upload().then(async (r) => (r.error ? (await new Promise((ok) => setTimeout(ok, RETRY_MS)), upload()) : r));
   if (error) throw new Error(`upload ${path}: ${error.message}`);
 }
 
