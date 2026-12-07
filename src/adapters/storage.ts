@@ -6,7 +6,9 @@ const bucket = (supabase: Db) => supabase.storage.from("ads");
 const TTL_S = 60 * 60;
 
 export async function put(supabase: Db, path: string, png: Buffer) {
-  const { error } = await bucket(supabase).upload(path, png, { contentType: "image/png", upsert: true });
+  const upload = () => bucket(supabase).upload(path, png, { contentType: "image/png", upsert: true });
+  // One retry: a dropped connection shouldn't fail a whole ad.
+  const { error } = await upload().then((r) => (r.error ? upload() : r));
   if (error) throw new Error(`upload ${path}: ${error.message}`);
 }
 

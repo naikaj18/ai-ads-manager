@@ -34,6 +34,36 @@ describe("cutout of an already transparent PNG", () => {
   });
 });
 
+describe("cutout holes", () => {
+  it("clears a large enclosed white area, like a lens, but keeps a small white detail", async () => {
+    // 200x100 white photo: a dark frame (rows/cols 20-79) around a white lens, and a dark block with a 4px white dot.
+    const W = 200;
+    const data = Buffer.alloc(W * 100 * 3, 255);
+    const dark = (x: number, y: number) => data.fill(30, (y * W + x) * 3, (y * W + x) * 3 + 3);
+    for (let y = 20; y < 80; y++)
+      for (let x = 20; x < 180; x++) if (x < 30 || (x >= 70 && x < 130) || x >= 170 || y < 30 || y >= 70) dark(x, y);
+    for (let y = 40; y < 44; y++) for (let x = 98; x < 102; x++) data.fill(255, (y * W + x) * 3, (y * W + x) * 3 + 3);
+    const { data: out, info } = await sharp(await cutout(await sharp(data, { raw: { width: W, height: 100, channels: 3 } }).png().toBuffer()))
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const alpha = (x: number, y: number) => out[(y * info.width + x) * 4 + 3];
+    expect(alpha(30, 30)).toBe(0); // the lens, now at (50,50) minus the trimmed 20px margin
+    expect(alpha(80, 22)).toBe(255); // the white dot
+  });
+
+  it("keeps the white parts of an already transparent PNG", async () => {
+    const white = await sharp({ create: { width: 40, height: 20, channels: 4, background: "#ffffff" } }).png().toBuffer();
+    const red = await sharp({ create: { width: 40, height: 40, channels: 4, background: "#d0202a" } }).png().toBuffer();
+    const photo = await sharp({ create: { width: 100, height: 100, channels: 4, background: { r: 255, g: 255, b: 255, alpha: 0 } } })
+      .composite([{ input: red, left: 30, top: 20 }, { input: white, left: 30, top: 60 }])
+      .png()
+      .toBuffer();
+    const { data, info } = await sharp(await cutout(photo)).raw().toBuffer({ resolveWithObject: true });
+    expect(info.height).toBe(60);
+    expect(data[(50 * info.width + 20) * 4 + 3]).toBe(255);
+  });
+});
+
 describe("isPackshot", () => {
   it("accepts white and transparent backgrounds, rejects a dark studio photo", async () => {
     const make = (background: string | { r: number; g: number; b: number; alpha: number }) =>

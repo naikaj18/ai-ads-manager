@@ -27,28 +27,51 @@ export async function isPackshot(buf: Buffer) {
   return corners.every(([x, y]) => isBg(data, y * info.width + x, 235));
 }
 
-/**
- * Flood-fill background from the borders to transparent: a deterministic cut-out, so the product's own pixels are untouched.
- * The photo's own grey drop shadow goes too (we draw our own); a 1px alpha blur feathers the edge.
- * A PNG's own transparency is kept.
- */
-export async function cutout(buf: Buffer) {
-  const { data, info } = await rgba(buf);
-  const { width: w, height: h } = info;
-  const alpha = new Uint8Array(w * h).fill(255);
-  const stack: number[] = [];
-  for (let x = 0; x < w; x++) stack.push(x, (h - 1) * w + x);
-  for (let y = 0; y < h; y++) stack.push(y * w, y * w + w - 1);
+/** Pixels 4-connected to `seeds` that pass `test`; each pixel is claimed once across calls via `seen`. */
+function grow(w: number, h: number, seeds: number[], test: (i: number) => boolean, seen: Uint8Array) {
+  const out: number[] = [];
+  const stack = seeds;
   while (stack.length) {
     const i = stack.pop()!;
-    if (alpha[i] === 0 || !(isBg(data, i, 220) || isShadow(data, i))) continue;
-    alpha[i] = 0;
+    if (seen[i] || !test(i)) continue;
+    seen[i] = 1;
+    out.push(i);
     const x = i % w;
     if (x > 0) stack.push(i - 1);
     if (x < w - 1) stack.push(i + 1);
     if (i >= w) stack.push(i - w);
     if (i < w * (h - 1)) stack.push(i + w);
   }
+  return out;
+}
+
+/** Background showing through the product (clear lenses, a handle's gap): flat, neutral, near-pure white. */
+const isHole = (data: Buffer, i: number) => isBg(data, i, 245) && Math.max(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]) - Math.min(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]) <= 6;
+/** Smaller enclosed white areas are part of the product (a logo, a highlight). */
+const MIN_HOLE = 0.005;
+
+/**
+ * Flood-fill background from the borders to transparent: a deterministic cut-out, so the product's own pixels are untouched.
+ * The photo's own grey drop shadow goes too (we draw our own), and so do large enclosed areas of pure background.
+ * A 1px alpha blur feathers the edge.
+ */
+export async function cutout(buf: Buffer) {
+  const { data, info } = await rgba(buf);
+  const { width: w, height: h } = info;
+  const seen = new Uint8Array(w * h);
+  const border: number[] = [];
+  for (let x = 0; x < w; x++) border.push(x, (h - 1) * w + x);
+  for (let y = 0; y < h; y++) border.push(y * w, y * w + w - 1);
+  // An already cut-out PNG keeps exactly its own transparency: filling on into white would eat a white sole or label.
+  const clear = data[3] < 16;
+  const cut = grow(w, h, border, (i) => (clear ? data[i * 4 + 3] < 16 : isBg(data, i, 220) || isShadow(data, i)), seen);
+  for (let s = 0; s < w * h && !clear; s++) {
+    if (seen[s] || !isHole(data, s)) continue;
+    const hole = grow(w, h, [s], (i) => isHole(data, i), seen);
+    if (hole.length >= MIN_HOLE * w * h) for (const i of hole) cut.push(i);
+  }
+  const alpha = new Uint8Array(w * h).fill(255);
+  for (const i of cut) alpha[i] = 0;
   const mask = await sharp(Buffer.from(alpha), { raw: { width: w, height: h, channels: 1 } }).blur(1).extractChannel(0).raw().toBuffer();
   const out = Buffer.from(data);
   for (let i = 0; i < w * h; i++) out[i * 4 + 3] = Math.min(mask[i], data[i * 4 + 3]);

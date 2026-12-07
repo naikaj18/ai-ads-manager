@@ -3,18 +3,23 @@ import { Resvg } from "@resvg/resvg-js";
 import satori from "satori";
 import sharp, { type OverlayOptions } from "sharp";
 import { loadFont } from "./fonts";
-import { CANVAS, CTA_TOP, headlineSize, MARGIN, productBox, TEXT_TOP, type Layers } from "./layers";
+import { CANVAS, CTA_TOP, headlineSize, MARGIN, productBox, TEXT_TOP, textBottom, type Layers } from "./layers";
 
 const LOGO_H = 64;
 const LOGO_BOX = { left: 48, top: 48, width: 440, height: 110 };
-const TEXT_BOX = { left: MARGIN, top: TEXT_TOP - 20, width: CANVAS.w - 2 * MARGIN, height: 420 };
+/** Below this contrast with the ink, a pixel behind the copy is a problem (WCAG AA for body text). */
+const MIN_CONTRAST = 4.5;
+/** Share of problem pixels behind the copy that calls for a wash: a few dark window frames, not a whole busy street. */
+const MAX_LOST = 0.05;
 
 const channel = (v: number) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
 const lum = (r: number, g: number, b: number) => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
 const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 
+type Region = typeof LOGO_BOX;
+
 /** Average luminance of the background where something will be drawn on it. */
-async function regionLum(img: Buffer, box: typeof TEXT_BOX) {
+async function regionLum(img: Buffer, box: Region) {
   const { channels: c } = await sharp(img).extract(box).stats();
   return lum(c[0].mean, c[1].mean, c[2].mean);
 }
@@ -39,6 +44,14 @@ async function logoPlate(png: Buffer, behind: number) {
   return sum / opaque < 0.4 ? "rgba(255,255,255,0.92)" : "rgba(25,25,25,0.85)";
 }
 
+/** Luminance of every pixel behind the copy (at quarter size): an average hides a busy patch the text runs over. */
+async function lums(img: Buffer, box: Region) {
+  const { data, info } = await sharp(img).extract(box).resize({ width: Math.round(box.width / 4) }).raw().toBuffer({ resolveWithObject: true });
+  const out: number[] = [];
+  for (let i = 0; i < data.length; i += info.channels) out.push(lum(data[i], data[i + 1], data[i + 2]));
+  return out;
+}
+
 type Box = ReturnType<typeof productBox>;
 
 /** Layer 2, calculated: a tight contact shadow plus a soft ambient one for a cut-out; a soft drop shadow for a card. */
@@ -61,11 +74,13 @@ const rounded = (png: Buffer, w: number, h: number) =>
     .png()
     .toBuffer();
 
-/** A gentle wash behind the text when neither black nor white reads well on the scene. */
-const scrim = (dark: boolean) =>
-  Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS.w}" height="${CANVAS.h}"><defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${dark ? "#000" : "#fff"}" stop-opacity="0.55"/><stop offset="0.4" stop-color="${dark ? "#000" : "#fff"}" stop-opacity="0"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#s)"/></svg>`,
+/** A wash behind the copy, even down to its last line, then fading out above the product. */
+const scrim = (dark: boolean, bottom: number) => {
+  const c = dark ? "#000" : "#fff";
+  return Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS.w}" height="${CANVAS.h}"><defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity="0.66"/><stop offset="${bottom / CANVAS.h}" stop-color="${c}" stop-opacity="0.5"/><stop offset="${(bottom + 240) / CANVAS.h}" stop-color="${c}" stop-opacity="0"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#s)"/></svg>`,
   );
+};
 
 /**
  * The only renderer: the preview and the downloaded PNG are this output. Layers back to front: background, shadow,
@@ -73,10 +88,15 @@ const scrim = (dark: boolean) =>
  * from the actual background pixels behind them.
  */
 export async function render(l: Layers, a: { background: Buffer; product: Buffer | null; logo: Buffer | null }): Promise<Buffer> {
-  const bg = await sharp(a.background).resize(CANVAS.w, CANVAS.h, { fit: "cover" }).png().toBuffer();
-  const textLum = await regionLum(bg, TEXT_BOX);
-  const light = contrast(textLum, 1) > contrast(textLum, 0);
-  const out: OverlayOptions[] = Math.max(contrast(textLum, 1), contrast(textLum, 0)) < 4.5 ? [{ input: scrim(light) }] : [];
+  const cover = sharp(a.background).resize(CANVAS.w, CANVAS.h, { fit: "cover" });
+  // A framed photo brings its own backdrop: blurred, the scene becomes atmosphere instead of a second photo competing with it.
+  const bg = await (l.product?.kind === "card" ? cover.blur(24) : cover).png().toBuffer();
+  const bottom = textBottom(l.copy);
+  const behind = await lums(bg, { left: MARGIN, top: TEXT_TOP - 20, width: CANVAS.w - 2 * MARGIN, height: bottom - TEXT_TOP + 40 });
+  const mean = behind.reduce((sum, v) => sum + v, 0) / behind.length;
+  const light = contrast(mean, 1) > contrast(mean, 0);
+  const lost = behind.filter((v) => contrast(v, light ? 1 : 0) < MIN_CONTRAST).length / behind.length;
+  const out: OverlayOptions[] = lost > MAX_LOST ? [{ input: scrim(light, bottom) }] : [];
 
   if (l.product && a.product) {
     const { width = 1, height = 1 } = await sharp(a.product).metadata();
@@ -124,10 +144,10 @@ function Overlay({ l, ink, logo, plate }: OverlayProps) {
         )}
       </div>
       <div style={{ position: "absolute", left: MARGIN, top: TEXT_TOP, width: CANVAS.w - 2 * MARGIN, display: "flex", flexDirection: "column", color: ink }}>
-        <div style={{ fontFamily: "Heading", fontSize: headlineSize(l.copy.headline), lineHeight: 1, letterSpacing: -3, whiteSpace: "pre-wrap" }}>
+        <div style={{ fontFamily: "Heading", fontSize: headlineSize(l.copy.headline), lineHeight: 1, letterSpacing: -3, whiteSpace: "pre-wrap", textWrap: "balance" }}>
           {l.copy.headline}
         </div>
-        {l.copy.description && <div style={{ fontFamily: "Body", fontSize: 42, lineHeight: 1.24, marginTop: 28, opacity: 0.86 }}>{l.copy.description}</div>}
+        {l.copy.description && <div style={{ fontFamily: "Body", fontSize: 42, lineHeight: 1.24, marginTop: 28, opacity: 0.86, textWrap: "balance" }}>{l.copy.description}</div>}
       </div>
       <div style={{ position: "absolute", left: 0, top: CTA_TOP, width: CANVAS.w, display: "flex", flexDirection: "column", alignItems: "center", gap: 26 }}>
         {l.price && (

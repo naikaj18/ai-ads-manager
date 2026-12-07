@@ -93,7 +93,7 @@ export function textBottom(copy: Layers["copy"]) {
 export function productBox(p: NonNullable<Layers["product"]>, size: { width: number; height: number }, copy: Layers["copy"]) {
   const base = p.kind === "card" ? PRODUCT_BASE - 20 : PRODUCT_BASE;
   const room = base - (textBottom(copy) + 40);
-  const k = Math.min((room * Math.min(p.scale, 1)) / size.height, ((p.kind === "card" ? 720 : 760) * p.scale) / size.width);
+  const k = Math.min((room * Math.min(p.scale, 1)) / size.height, ((p.kind === "card" ? 860 : 760) * p.scale) / size.width);
   const width = Math.round(size.width * k);
   const height = Math.round(size.height * k);
   return { left: Math.round((CANVAS.w - width) / 2), top: base - height, width, height };
