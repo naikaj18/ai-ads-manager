@@ -167,31 +167,36 @@ async function redraw(supabase: Db, parent: Awaited<ReturnType<typeof newest>>, 
 export interface Refinement {
   feedback?: string;
   copy?: Partial<Layers["copy"]>;
+  /** Typed by the marketer, applied as is; null hides the tag. */
+  price?: Layers["price"];
 }
 
 /**
  * The refine loop. Edited copy is locked and applied as typed. Feedback is saved and handed to the reviser, which
  * rewrites copy, background brief and product size; only a changed look paints a new background.
  */
-export async function refine(supabase: Db, adId: string, { feedback, copy = {} }: Refinement) {
+export async function refine(supabase: Db, adId: string, { feedback, copy = {}, price }: Refinement) {
   const parent = await newest(supabase, adId, true);
   const edited = (Object.keys(copy) as (keyof Layers["copy"])[]).filter((k) => copy[k] && copy[k] !== parent.layers.copy[k]);
+  const repriced = price !== undefined && JSON.stringify(price) !== JSON.stringify(parent.layers.price);
   let layers: Layers = {
     ...parent.layers,
     copy: { ...parent.layers.copy, ...Object.fromEntries(edited.map((k) => [k, copy[k]])) },
     locked: { ...parent.layers.locked, ...Object.fromEntries(edited.map((k) => [k, true])) },
+    price: repriced ? price! : parent.layers.price,
   };
-  const typed = edited.map((k) => `Your ${k === "cta" ? "button text" : k}`);
+  const typed = [...edited.map((k) => `Your ${k === "cta" ? "button text" : k}`), ...(repriced ? [price ? "Your price" : "Price tag hidden"] : [])];
   if (!feedback) {
-    if (!edited.length) return;
+    if (!typed.length) return;
     await redraw(supabase, parent, layers, typed.join("\n"));
-    return track(supabase, "copy_edited", { adId, fields: edited });
+    return track(supabase, "copy_edited", { adId, fields: [...edited, ...(repriced ? ["price"] : [])] });
   }
   await supabase.from("feedback").insert({ variant_id: parent.id, text: feedback });
   const r = await revise(layers, await feedbackFor(supabase, adId), parent.kit.voice?.value ?? null);
   layers = {
     ...layers,
     copy: { headline: r.headline, description: r.description, cta: r.cta },
+    price: r.price,
     background: { ...layers.background, prompt: r.scene },
     product: layers.product && { ...layers.product, scale: r.productScale },
   };

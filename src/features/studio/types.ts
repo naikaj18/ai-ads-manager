@@ -11,6 +11,7 @@ export interface VersionView {
   changes: string[];
   feedback: string[];
   copy: Layers["copy"];
+  price: Layers["price"];
   plain: boolean;
   issues: string[];
 }

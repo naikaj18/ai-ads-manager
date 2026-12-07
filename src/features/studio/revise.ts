@@ -8,6 +8,10 @@ const Revision = z.object({
   headline: z.string().describe("At most 40 characters, at most one line break (\\n), only between two complete phrases. No emoji."),
   description: z.string().describe("At most 60 characters. No emoji."),
   cta: z.string().describe("1-3 words, at most 18 characters."),
+  price: z
+    .string()
+    .nullable()
+    .describe("The price tag, only when the marketer states a new price: formatted like the current tag (e.g. 'make it 143' gives '$143'). Otherwise null."),
   scene: z.string().describe("The background description. Return it unchanged, character for character, unless the feedback is about the look."),
   productScale: z.number().describe("Product size from 0.7 to 1.2, default 1. Change it only when the feedback asks for a larger or smaller product."),
   repaint: z
@@ -17,8 +21,13 @@ const Revision = z.object({
 });
 export type Revision = z.infer<typeof Revision>;
 
-/** Feedback changes the next version: it rewrites the copy, the background brief and the product size, keeping locked copy. */
-export async function revise(l: Layers, feedback: string[], voice: string | null): Promise<Revision> {
+const amount = (tag: string) => Number.parseFloat(tag.replace(/[^\d.]/g, ""));
+
+/**
+ * Feedback changes the next version: it rewrites the copy, the background brief, the product size and, only when the
+ * marketer names one, the price (keeping the was-price while it is still higher). Locked copy stays as typed.
+ */
+export async function revise(l: Layers, feedback: string[], voice: string | null): Promise<Omit<Revision, "price"> & { price: Layers["price"] }> {
   const { output } = await generateText({
     model: MODELS.smart,
     instructions: [
@@ -26,13 +35,13 @@ export async function revise(l: Layers, feedback: string[], voice: string | null
       "Address the newest feedback first, keep earlier feedback that still applies, and change nothing the feedback doesn't ask for.",
       "The scene describes only the background photo: setting, surface, light, colors, props, mood. Never products, people or text.",
       "When the marketer wants a larger product, also shorten the description so the product has more room.",
-      "Never invent prices, discounts or claims.",
+      "Never invent prices, discounts or claims. Never put a price in the headline, description or button: the ad has its own price tag.",
       ...(["headline", "description", "cta"] as const).filter((k) => l.locked[k]).map((k) => `The ${k} is locked by the marketer: return it unchanged.`),
       voice ? `Brand voice: ${voice}` : "",
     ]
       .filter(Boolean)
       .join("\n"),
-    prompt: JSON.stringify({ ...l.copy, scene: l.background.prompt, productScale: l.product?.scale ?? 1, feedback }),
+    prompt: JSON.stringify({ ...l.copy, price: l.price?.now ?? null, scene: l.background.prompt, productScale: l.product?.scale ?? 1, feedback }),
     output: Output.object({ schema: Revision }),
     maxRetries: 1,
     abortSignal: AbortSignal.timeout(45_000),
@@ -43,6 +52,7 @@ export async function revise(l: Layers, feedback: string[], voice: string | null
     headline: l.locked.headline ? l.copy.headline : tidyHeadline(output.headline),
     description: keep("description"),
     cta: keep("cta"),
+    price: output.price ? { now: output.price, was: l.price?.was && amount(l.price.was) > amount(output.price) ? l.price.was : null } : l.price,
     productScale: Math.min(1.2, Math.max(0.7, output.productScale)),
   };
 }

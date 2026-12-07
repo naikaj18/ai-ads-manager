@@ -12,11 +12,15 @@ const Refinement = z.object({
     .object({ headline: z.string().trim().min(2).max(60), description: z.string().trim().max(90), cta: z.string().trim().min(2).max(24) })
     .partial()
     .optional(),
+  price: z
+    .object({ now: z.string().trim().min(1).max(16), was: z.string().trim().max(16).nullable() })
+    .nullable()
+    .optional(),
 });
 
 export async function refineAd(adId: string, input: z.infer<typeof Refinement>) {
-  const { feedback, copy } = Refinement.parse(input);
-  await refine(await db(), id.parse(adId), { feedback: feedback || undefined, copy });
+  const { feedback, copy, price } = Refinement.parse(input);
+  await refine(await db(), id.parse(adId), { feedback: feedback || undefined, copy, price });
   refresh();
 }
 

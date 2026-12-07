@@ -49,10 +49,12 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
     const feedback = [...chips, text("feedback")].filter(Boolean).join(". ");
     const copy = { headline: text("headline"), description: text("description"), cta: text("cta") };
     const changed = Object.fromEntries(Object.entries(copy).filter(([k, val]) => val && val !== latest.copy[k as keyof typeof copy]));
-    if (!feedback && !Object.keys(changed).length) return setError("Change the copy, pick a chip or write what to change.");
+    const price = text("price") ? { now: text("price"), was: text("was") || null } : null;
+    const repriced = JSON.stringify(price) !== JSON.stringify(latest.price);
+    if (!feedback && !Object.keys(changed).length && !repriced) return setError("Change the copy or price, pick a chip or write what to change.");
     start(async () => {
       try {
-        await refineAd(ad.id, { feedback, copy: changed });
+        await refineAd(ad.id, { feedback, copy: changed, ...(repriced && { price }) });
         setChips([]);
         setError(null);
       } catch {
@@ -153,6 +155,16 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
               Call to action
               <input name="cta" defaultValue={latest?.copy.cta} disabled={working} className={field} />
             </label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block space-y-1 text-sm">
+                Price
+                <input name="price" defaultValue={latest?.price?.now} disabled={working} placeholder="Hidden" maxLength={16} className={field} />
+              </label>
+              <label className="block space-y-1 text-sm">
+                Was <span className="text-subtle">(optional)</span>
+                <input name="was" defaultValue={latest?.price?.was ?? ""} disabled={working} maxLength={16} className={field} />
+              </label>
+            </div>
             <label className="block space-y-1 text-sm">
               Additional feedback
               <textarea name="feedback" rows={3} disabled={working} placeholder="e.g. make the background more premium with softer lighting" className={field} />
@@ -166,7 +178,7 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
                 {latest.approved ? "Unapprove this version" : "✓ Approve this version"}
               </button>
             )}
-            <p className="text-xs text-subtle">Copy and size changes are ready in seconds. A new background takes about 20 seconds.</p>
+            <p className="text-xs text-subtle">Copy, price and size changes are ready in seconds. A new background takes about 20 seconds.</p>
           </form>
         </div>
       </DialogContent>

@@ -56,6 +56,7 @@ async function Studio({ params, searchParams }: PageProps<"/studio/[id]">) {
         changes: (v.change_summary ?? "").split("\n").filter(Boolean),
         feedback: (sorted.find((p) => p.id === v.parent_id)?.feedback ?? []).map((f) => f.text),
         copy: (v.layers as unknown as Layers).copy,
+        price: (v.layers as unknown as Layers).price,
         plain: v.style === "plain",
         issues: ((v.critic as { sceneIssues?: string[] } | null)?.sceneIssues ?? []).slice(0, 3),
       })),
