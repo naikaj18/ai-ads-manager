@@ -3,6 +3,7 @@ import { ArrowUpRight, Download } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { OptionPicker } from "@/components/option-picker";
+import { failure, lost } from "@/core/errors";
 import { same } from "@/core/same";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { FRAMES, LOOKS, type Format, type Look } from "@/features/composer/layers";
@@ -65,17 +66,13 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
     if (!feedback && !Object.keys(changed).length && !repriced && !relook && !reformat && !reoffered)
       return setError("Change the copy, price, offer, background or format, or write what to change.");
     start(async () => {
-      try {
-        await refineAd(ad.id, { feedback, copy: changed, ...(repriced && { price }), ...(relook && { look }), ...(reformat && { format }), ...(reoffered && { offer }) });
-        setChips([]);
-        setError(null);
-      } catch {
-        setError("That didn't work. Try again.");
-      }
+      const error = failure(await refineAd(ad.id, { feedback, copy: changed, ...(repriced && { price }), ...(relook && { look }), ...(reformat && { format }), ...(reoffered && { offer }) }).catch(lost));
+      setError(error);
+      if (!error) setChips([]);
     });
   };
 
-  const approve = (v: VersionView) => start(() => setApproved(v.id, !v.approved));
+  const approve = (v: VersionView) => start(async () => setError(failure(await setApproved(v.id, !v.approved).catch(lost))));
   const field = "w-full rounded-xl border border-line bg-paper px-3 py-2 outline-none focus:border-ink disabled:opacity-60";
 
   return (
@@ -99,7 +96,9 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
                 <Preview v={latest} label={previous ? "Latest" : FRAMES[latest.format].label} />
               </div>
             ) : (
-              <p className="py-24 text-center text-subtle">{failed ? "This ad couldn't be made. Try again from the gallery." : "The first version is still being created…"}</p>
+              <p className="py-24 text-center text-subtle">
+                {failed ? `This ad couldn't be made: ${ad.versions.at(-1)!.error ?? "no reason was recorded"} Try again from the gallery.` : "The first version is still being created…"}
+              </p>
             )}
             {latest && !editing && (
               <div className="flex justify-center">
@@ -129,7 +128,12 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
                 {latest.feedback.length > 0 && <p className="mt-3 text-sm text-subtle">Based on your feedback: “{latest.feedback.join(" ")}”</p>}
               </div>
             )}
-            {failed && latest && <p className="text-sm text-red-700">Version {ad.versions.at(-1)!.n} couldn&apos;t be made. Generate the revision again.</p>}
+            {failed && latest && (
+              <p className="text-sm text-red-700">
+                Version {ad.versions.at(-1)!.n} couldn&apos;t be made: {ad.versions.at(-1)!.error ?? "no reason was recorded."} Generate the revision again.
+              </p>
+            )}
+            {latest?.error && <p className="text-sm text-amber-800">Note on version {latest.n}: {latest.error}</p>}
             {latest?.issues.length ? <p className="text-sm text-subtle">Reviewer note: {latest.issues.join(" ")}</p> : null}
             <div className="flex items-center justify-between gap-4">
               {productPhoto && (

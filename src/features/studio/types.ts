@@ -15,6 +15,8 @@ export interface VersionView {
   look: Look;
   format: Format;
   issues: string[];
+  /** Why it failed, or what fell back while making it (the logo, the AI scene). */
+  error: string | null;
 }
 
 export interface AdView {

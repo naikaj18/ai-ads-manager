@@ -7,13 +7,21 @@ import { productsFormat, scrape, type Branding, type Page } from "@/adapters/fir
 import { safeFetch } from "@/adapters/safe-fetch";
 import { fetchShopify } from "@/adapters/shopify";
 import type { StoreProduct } from "@/core/catalog";
+import { explain } from "@/core/errors";
 import { completeness, field, mergeKit, type Field, type Fonts, type Kit } from "@/core/kit";
 import { draftCampaign } from "@/features/brief";
 import { extractProfile, freeFonts, type Profile } from "./extract";
 
 const CACHE_MS = 24 * 3600_000;
 
-type Raw = { shopify: Awaited<ReturnType<typeof fetchShopify>>; page: Page | null; products: StoreProduct[] };
+/** What couldn't be read or worked out, and why. */
+type Note = [what: string, why: string];
+/** Store data cached before problems were kept has none. */
+type Raw = { shopify: Awaited<ReturnType<typeof fetchShopify>>; page: Page | null; products: StoreProduct[]; problems?: Note[] };
+
+/** One line per reason: an outage that stopped three steps is said once. */
+const summary = (notes: Note[]) =>
+  [...new Set(notes.map(([, why]) => why))].map((why) => `${notes.flatMap(([what, w]) => (w === why ? [what] : [])).join(" ")} ${why}`).join("\n");
 type BrandRow = { id: string; domain: string; url: string; kit: Json };
 
 function productsFromPage(page: Page | null, origin: string, type: string | null): StoreProduct[] {
@@ -46,22 +54,31 @@ const CATEGORY_MS = 100_000;
 async function crawlProducts(page: Page | null, origin: string) {
   const host = new URL(origin).host;
   const categories = (page?.json?.categories ?? []).filter((c) => URL.canParse(c.url, origin) && new URL(c.url, origin).host === host).slice(0, CATEGORIES);
+  let failed: unknown;
   const pages = await Promise.all(
-    categories.map((c) => scrape(new URL(c.url, origin).href, [productsFormat], CATEGORY_MS).catch((e) => (console.error("category page failed", c.url, e), null))),
+    categories.map((c) => scrape(new URL(c.url, origin).href, [productsFormat], CATEGORY_MS).catch((e) => (console.error("category page failed", c.url, e), (failed ??= e), null))),
   );
   const all = [...pages.flatMap((p, i) => productsFromPage(p, origin, categories[i].name.trim().slice(0, 60))), ...productsFromPage(page, origin, null)];
   const seen = new Set<string>();
-  return all.filter((p) => !seen.has(p.externalId) && seen.add(p.externalId));
+  const missed = pages.filter((p) => !p).length;
+  return {
+    products: all.filter((p) => !seen.has(p.externalId) && seen.add(p.externalId)),
+    problem: missed ? ([`${missed} of ${categories.length} category pages couldn't be read, so some products may be missing.`, explain(failed)] as Note) : null,
+  };
 }
 
 export async function collect(origin: string): Promise<Raw> {
   const shopify = await fetchShopify(origin);
+  let failed: unknown;
   const page = await scrape(origin, ["branding", "markdown", ...(shopify ? [] : [productsFormat])]).catch((e) => {
     console.error("firecrawl scrape failed", origin, e);
+    failed = e;
     return null;
   });
-  if (!shopify && !page) throw new Error("Couldn't read this site. It may be down or block automated visits.");
-  return { shopify, page, products: shopify?.products ?? (await crawlProducts(page, origin)) };
+  if (!shopify && !page) throw new Error(`Couldn't read this site. ${explain(failed)}`);
+  const crawled = shopify ? null : await crawlProducts(page, origin);
+  const problems = [page ? null : (["Couldn't read the homepage, so the logo, colors and fonts are missing.", explain(failed)] as Note), crawled?.problem ?? null];
+  return { shopify, page, products: shopify?.products ?? crawled!.products, problems: problems.filter((p) => p !== null) };
 }
 
 /** Raw research is shared across workspaces per domain for a day; it holds only public store data. */
@@ -153,7 +170,12 @@ export async function research(db: SupabaseClient<Database>, brand: BrandRow) {
   try {
     await step(0);
     const raw = await collectCached(brand.domain, brand.url);
-    const [logo, fonts] = await Promise.all([pickLogo(raw.page?.branding), freeFonts(brandFonts(raw.page?.branding))]);
+    const notes: Note[] = [...(raw.problems ?? [])];
+    const scraped = brandFonts(raw.page?.branding);
+    const [logo, fonts] = await Promise.all([
+      pickLogo(raw.page?.branding),
+      freeFonts(scraped).catch((e) => (notes.push(["No free stand-ins for the brand's fonts, so ads use Inter.", explain(e)]), field(scraped, "scraped"))),
+    ]);
     let kit = mergeKit(brand.kit as Partial<Kit>, buildKit(raw, null, logo, fonts));
     await step(2, { kit: kit as unknown as NonNullable<Json> });
     // Products the store no longer lists (or listed under another id) drop out of suggestions and search; campaigns keep theirs.
@@ -191,15 +213,18 @@ export async function research(db: SupabaseClient<Database>, brand: BrandRow) {
       products: raw.products.map((p) => p.title),
     }).catch((e) => {
       console.error("profile extraction failed", e);
+      notes.push(["Couldn't work out the brand's voice, audience, tagline and offers.", explain(e)]);
       return null;
     });
     kit = mergeKit(brand.kit as Partial<Kit>, buildKit(raw, profile, logo, fonts));
     await step(4, { kit: kit as unknown as NonNullable<Json>, insight: profile?.insight ?? null, report: completeness(kit, raw.products) });
-    await draftCampaign(db, { id: brand.id, kit: kit as unknown as NonNullable<Json> }).catch((e) => console.error("brief failed", brand.domain, e));
-    await step(5, { status: "ready", error: null });
+    await draftCampaign(db, { id: brand.id, kit: kit as unknown as NonNullable<Json> }).catch((e) => {
+      console.error("brief failed", brand.domain, e);
+      notes.push(["Couldn't plan the first campaign (\"Plan a new campaign\" tries again).", explain(e)]);
+    });
+    await step(5, { status: "ready", error: summary(notes) || null });
   } catch (e) {
     console.error("research failed", brand.domain, e);
-    const message = e instanceof Error ? e.message : "Research failed";
-    await db.from("brands").update({ status: "failed", error: message }).eq("id", brand.id);
+    await db.from("brands").update({ status: "failed", error: explain(e) }).eq("id", brand.id);
   }
 }

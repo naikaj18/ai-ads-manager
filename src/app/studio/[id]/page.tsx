@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { db } from "@/adapters/db/server";
 import { signedUrls } from "@/adapters/storage";
+import { explain } from "@/core/errors";
 import type { Kit } from "@/core/kit";
 import { LiveRefresh } from "@/components/live-refresh";
 import { CreativeDirector } from "@/features/agent/chat";
@@ -23,21 +24,23 @@ async function Studio({ params, searchParams }: PageProps<"/studio/[id]">) {
   const { id } = await params;
   const { ad: open, filter } = await searchParams;
   const supabase = await db();
-  const { data: c } = await supabase
+  const { data: c, error } = await supabase
     .from("campaigns")
     .select("id, name, status, brand_id, created_at, brands!inner(kit), products(title, hero)")
     .eq("id", id)
     .neq("status", "archived")
     .maybeSingle();
+  if (error) return <p className="rounded-2xl border border-red-200 bg-red-50 p-6 text-red-900">This campaign couldn&apos;t load: {explain(error)}</p>;
   if (!c || c.status === "brief") notFound();
-  const [{ data: rows }, messages] = await Promise.all([
+  const [{ data: rows, error: adsError }, messages] = await Promise.all([
     supabase
       .from("ads")
-      .select("id, angle, variants(id, parent_id, status, png_path, approved_at, change_summary, layers, style, critic, created_at, feedback(text))")
+      .select("id, angle, variants(id, parent_id, status, error, png_path, approved_at, change_summary, layers, style, critic, created_at, feedback(text))")
       .eq("campaign_id", id)
       .order("created_at"),
     loadChat(supabase, id),
   ]);
+  if (adsError) return <p className="rounded-2xl border border-red-200 bg-red-50 p-6 text-red-900">The ads couldn&apos;t load: {explain(adsError)}</p>;
   const paths = (rows ?? []).flatMap((a) => a.variants.flatMap((v) => (v.png_path ? [v.png_path] : [])));
   const [view, download] = await Promise.all([signedUrls(supabase, paths), signedUrls(supabase, paths, true)]);
 
@@ -60,6 +63,7 @@ async function Studio({ params, searchParams }: PageProps<"/studio/[id]">) {
         look: (v.layers as unknown as Layers).background.look ?? "scene",
         format: (v.layers as unknown as Layers).format ?? "interstitial",
         issues: ((v.critic as { sceneIssues?: string[] } | null)?.sceneIssues ?? []).slice(0, 3),
+        error: v.error,
       })),
     };
   });

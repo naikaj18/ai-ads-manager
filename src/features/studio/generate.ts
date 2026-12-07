@@ -2,11 +2,12 @@ import "server-only";
 import { after } from "next/server";
 import sharp from "sharp";
 import { track } from "@/adapters/db/events";
-import type { Db } from "@/adapters/db/server";
+import { saved, type Db } from "@/adapters/db/server";
 import type { Json } from "@/adapters/db/types";
 import { safeFetch } from "@/adapters/safe-fetch";
 import { get, put } from "@/adapters/storage";
 import type { ProductImage } from "@/core/catalog";
+import { explain } from "@/core/errors";
 import type { Kit } from "@/core/kit";
 import type { Angle, Brief } from "@/features/brief";
 import { same } from "@/core/same";
@@ -19,19 +20,19 @@ import { revise } from "./revise";
 
 const asJson = (l: Layers) => l as unknown as NonNullable<Json>;
 
-/** The brand's logo as a PNG in storage. Null when missing or unreadable: the ad then shows the brand name. */
+/** The brand's logo as a PNG in storage, or why it couldn't be read: the ad then shows the brand name. */
 async function ensureLogo(supabase: Db, workspaceId: string, brandId: string, url: string | null | undefined) {
-  if (!url) return null;
+  if (!url) return { path: null, note: null };
   try {
     const res = await safeFetch(url, {}, 10_000);
-    if (!res.ok) return null;
+    if (!res.ok) throw new Error(`The logo's address answered HTTP ${res.status}.`);
     const png = await sharp(Buffer.from(await res.arrayBuffer()), { density: 300 }).trim().resize({ height: 192, withoutEnlargement: true }).png().toBuffer();
     const path = `${workspaceId}/brands/${brandId}/logo.png`;
     await put(supabase, path, png);
-    return path;
+    return { path, note: null };
   } catch (e) {
     console.error("logo unavailable", url, e);
-    return null;
+    return { path: null, note: `The logo couldn't be loaded, so the ad shows the brand name. ${explain(e)}` };
   }
 }
 
@@ -74,10 +75,15 @@ async function paintScene(supabase: Db, chosen: Layers, feedback: string[], phot
   const look = chosen.background.look === "photo" && !photo ? "scene" : (chosen.background.look ?? "scene");
   const l = { ...chosen, background: { ...chosen.background, look } };
   const f = frameOf(l);
+  let why = "";
+  const failed = (e: unknown) => {
+    console.error("AI scene failed, using the brand color", e);
+    why = explain(e);
+  };
   const loose = { ...l, background: { ...l.background, grounded: false }, product: l.product && { ...l.product, box: undefined } };
   if (look === "photo" && photo) {
     const res = await safeFetch(photo, {}, 10_000);
-    if (!res.ok) throw new Error(`product photo: HTTP ${res.status}`);
+    if (!res.ok) throw new Error(`The store's product photo answered HTTP ${res.status}.`);
     return { background: Buffer.from(await res.arrayBuffer()), ai: false, layers: loose };
   }
   // A product running off the ad's bottom has no surface to stand on: it goes on a scene of its own, blurred behind it.
@@ -85,13 +91,13 @@ async function paintScene(supabase: Db, chosen: Layers, feedback: string[], phot
     const product = await get(supabase, l.product.path);
     const { width = 1, height = 1 } = await sharp(product).metadata();
     const box = l.place?.product ?? productBox(l.product, { width, height }, l.copy, f);
-    const painted = await paintAround(product, box, aroundPrompt(l.background.prompt, feedback, f), f).catch((e) => console.error("scene around the product failed, using plain", e));
+    const painted = await paintAround(product, box, aroundPrompt(l.background.prompt, feedback, f), f).catch(failed);
     if (painted) return { background: painted, ai: true, layers: { ...l, background: { ...l.background, grounded: true }, product: { ...l.product, box } } };
   } else if (look === "scene") {
-    const painted = await paintBackground(backgroundPrompt(l.background.prompt, l.product ? "card" : "none", feedback, f), f).catch((e) => console.error("background failed, using plain", e));
+    const painted = await paintBackground(backgroundPrompt(l.background.prompt, l.product ? "card" : "none", feedback, f), f).catch(failed);
     if (painted) return { background: painted, ai: true, layers: l };
   }
-  return { background: await plainBackground(l.background.color, f), ai: false, layers: loose };
+  return { background: await plainBackground(l.background.color, f), ai: false, layers: loose, note: why && `No AI scene, so this version uses the brand color. ${why}` };
 }
 
 /** Layer 1 is painted, then every layer is drawn on top. */
@@ -101,13 +107,13 @@ async function paintVariant(supabase: Db, id: string) {
     .from("variants")
     .update({ status: "generating" })
     .eq("id", id)
-    .select("id, workspace_id, ad_id, layers, ads!inner(campaign_id, products(hero, images))")
+    .select("id, workspace_id, ad_id, layers, error, ads!inner(campaign_id, products(hero, images))")
     .single();
   if (error) return console.error("variant vanished", id, error.message);
   try {
     const hero = v.ads.products?.hero as Hero | null;
     const photo = hero?.src ?? (v.ads.products?.images as ProductImage[] | undefined)?.[0]?.src ?? null;
-    const { background: painted, ai, layers: l } = await paintScene(supabase, v.layers as unknown as Layers, await feedbackFor(supabase, v.ad_id), photo);
+    const { background: painted, ai, layers: l, note } = await paintScene(supabase, v.layers as unknown as Layers, await feedbackFor(supabase, v.ad_id), photo);
     const base = `${v.workspace_id}/${id}`;
     // Kept to redraw later versions: a JPEG is a tenth of the PNG's size (a transparent store photo goes on white).
     const background = await sharp(painted).flatten({ background: "#ffffff" }).jpeg({ quality: 92 }).toBuffer();
@@ -115,17 +121,21 @@ async function paintVariant(supabase: Db, id: string) {
     await put(supabase, layers.background.path!, background);
     const { png, drawn } = await draw(supabase, layers, background, `${base}/ad.png`);
     const style = ai ? "scene" : "plain";
-    await supabase
-      .from("variants")
-      .update({ status: "ready", style, layers: asJson({ ...layers, drawn }), background_path: layers.background.path, png_path: `${base}/ad.png`, error: null })
-      .eq("id", id);
+    // Notes: what fell back while making it (the logo, the AI scene), and why.
+    const notes = [v.error, note].filter(Boolean).join(" ") || null;
+    saved(
+      await supabase
+        .from("variants")
+        .update({ status: "ready", style, layers: asJson({ ...layers, drawn }), background_path: layers.background.path, png_path: `${base}/ad.png`, error: notes })
+        .eq("id", id),
+    );
     await track(supabase, "variant_ready", { variantId: id, ms: Date.now() - started, style, look: l.background.look ?? "scene", grounded: !!l.background.grounded });
     const reference = hero ? await safeFetch(hero.src, {}, 10_000).then(async (r) => Buffer.from(await r.arrayBuffer())).catch(() => null) : null;
     const review = await critique(png, reference).catch((e) => console.error("critic failed", id, e));
     if (review) await supabase.from("variants").update({ critic: review }).eq("id", id);
   } catch (e) {
     console.error("variant failed", id, e);
-    await supabase.from("variants").update({ status: "failed", error: "Couldn't make this version. Try again." }).eq("id", id);
+    await supabase.from("variants").update({ status: "failed", error: explain(e) }).eq("id", id);
     await track(supabase, "variant_failed", { variantId: id, message: String(e).slice(0, 200) });
   } finally {
     await settle(supabase, v.ads.campaign_id);
@@ -147,7 +157,7 @@ export async function createAds(supabase: Db, campaignId: string, look: Look = "
   const kit = c.brands.kit as Partial<Kit>;
   const p = c.products;
   const [hero, logo] = await Promise.all([
-    p ? ((p.hero as Hero | null) ?? findHero(supabase, p).catch(() => null)) : null,
+    p ? ((p.hero as Hero | null) ?? findHero(supabase, p)) : null,
     ensureLogo(supabase, c.workspace_id, c.brand_id, kit.logo?.value),
   ]);
   const { angles, moment } = c.brief as unknown as Brief;
@@ -162,13 +172,14 @@ export async function createAds(supabase: Db, campaignId: string, look: Look = "
     .insert(
       ads.map((ad) => ({
         ad_id: ad.id,
-        layers: asJson(planLayers(kit, { ...(ad.angle as unknown as Angle), offer: offer ?? undefined }, p ? { ...p, hero } : null, logo, look, format)),
+        layers: asJson(planLayers(kit, { ...(ad.angle as unknown as Angle), offer: offer ?? undefined }, p ? { ...p, hero } : null, logo.path, look, format)),
         change_summary: "First version",
+        error: logo.note,
       })),
     )
     .select("id");
   if (vError) throw new Error(vError.message);
-  await supabase.from("campaigns").update({ status: "generating", name: p?.title ?? "Brand campaign" }).eq("id", c.id);
+  saved(await supabase.from("campaigns").update({ status: "generating", name: p?.title ?? "Brand campaign" }).eq("id", c.id));
   paintLater(supabase, variants.map((v) => v.id));
   await track(supabase, "generation_started", { campaignId, ads: variants.length });
 }
@@ -195,7 +206,7 @@ async function redraw(supabase: Db, parent: Awaited<ReturnType<typeof newest>>, 
   if (error) throw new Error(error.message);
   const path = `${parent.workspace_id}/${v.id}/ad.png`;
   const { drawn } = await draw(supabase, layers, await get(supabase, parent.background_path), path);
-  await supabase.from("variants").update({ status: "ready", layers: asJson({ ...layers, drawn }), background_path: parent.background_path, png_path: path }).eq("id", v.id);
+  saved(await supabase.from("variants").update({ status: "ready", layers: asJson({ ...layers, drawn }), background_path: parent.background_path, png_path: path }).eq("id", v.id));
   return v.id;
 }
 
@@ -203,7 +214,7 @@ async function redraw(supabase: Db, parent: Awaited<ReturnType<typeof newest>>, 
 async function repaint(supabase: Db, parent: Awaited<ReturnType<typeof newest>>, layers: Layers, summary: string) {
   const { data: v, error } = await supabase.from("variants").insert({ ad_id: parent.ad_id, parent_id: parent.id, layers: asJson(layers), change_summary: summary }).select("id").single();
   if (error) throw new Error(error.message);
-  await supabase.from("campaigns").update({ status: "generating" }).eq("id", parent.ads.campaign_id);
+  saved(await supabase.from("campaigns").update({ status: "generating" }).eq("id", parent.ads.campaign_id));
   paintLater(supabase, [v.id]);
 }
 
@@ -277,7 +288,7 @@ export async function refine(supabase: Db, adId: string, { feedback, copy = {}, 
     ];
     return track(supabase, "copy_edited", { adId, fields });
   }
-  await supabase.from("feedback").insert({ variant_id: parent.id, text: feedback });
+  saved(await supabase.from("feedback").insert({ variant_id: parent.id, text: feedback }));
   const r = await revise(layers, await feedbackFor(supabase, adId), parent.kit.voice?.value ?? null);
   layers = {
     ...layers,
@@ -303,6 +314,6 @@ export async function retry(supabase: Db, adId: string) {
     .select("id")
     .single();
   if (error) throw new Error(error.message);
-  await supabase.from("campaigns").update({ status: "generating" }).eq("id", parent.ads.campaign_id);
+  saved(await supabase.from("campaigns").update({ status: "generating" }).eq("id", parent.ads.campaign_id));
   paintLater(supabase, [v.id]);
 }

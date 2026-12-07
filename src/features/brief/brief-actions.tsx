@@ -2,6 +2,7 @@
 import { ArrowUpRight } from "lucide-react";
 import { useState, useTransition } from "react";
 import { OptionPicker } from "@/components/option-picker";
+import { failure, lost } from "@/core/errors";
 import { FRAMES, LOOKS, type Format, type Look } from "@/features/composer/layers";
 import { adjustDirection, approveBrief } from "./actions";
 
@@ -17,14 +18,11 @@ export function BriefActions({ campaignId }: { campaignId: string }) {
 
   const rewrite = () =>
     startRewrite(async () => {
-      try {
-        await adjustDirection(campaignId, direction);
-        setAdjusting(false);
-        setDirection("");
-        setError(null);
-      } catch {
-        setError("Couldn't rewrite the brief. Try again.");
-      }
+      const error = failure(await adjustDirection(campaignId, direction).catch(lost));
+      setError(error && `Couldn't rewrite the brief: ${error}`);
+      if (error) return;
+      setAdjusting(false);
+      setDirection("");
     });
 
   return (
@@ -67,7 +65,12 @@ export function BriefActions({ campaignId }: { campaignId: string }) {
         </button>
         <button
           disabled={busy}
-          onClick={() => startCreate(() => approveBrief(campaignId, look, format))}
+          onClick={() =>
+            startCreate(async () => {
+              const error = failure(await approveBrief(campaignId, look, format).catch(lost));
+              setError(error && `Couldn't start the ads: ${error}`);
+            })
+          }
           className="flex items-center gap-2 rounded-full bg-signal px-6 py-3 font-medium text-white hover:bg-signal/90 disabled:opacity-60"
         >
           {creating ? "Starting your campaign…" : "Create my three ads"} <ArrowUpRight className="size-4" aria-hidden />

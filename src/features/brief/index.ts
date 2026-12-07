@@ -124,12 +124,15 @@ export async function writeBrief(supabase: Db, brand: { id: string; kit: Json },
   const output = await plan(kit, direction, usable);
   const byId = new Map(usable.map((p) => [p.id, p]));
   const picked = [...new Set([...output.products.filter((id) => byId.has(id)), ...usable.map((p) => p.id)])].slice(0, 4);
+  let failed: unknown;
   const heroes = await Promise.all(
     picked.map(async (id) => {
       const p = byId.get(id)!;
-      return (p.hero as Hero | null) ?? (await findHero(supabase, p).catch((e) => (console.error("hero photo failed", id, e), null)));
+      return (p.hero as Hero | null) ?? (await findHero(supabase, p).catch((e) => (console.error("hero photo failed", id, e), (failed ??= e), null)));
     }),
   );
+  // One product's photos can fail; all of them failing is an outage worth reporting, not a campaign without products.
+  if (failed && heroes.every((h) => !h)) throw failed;
   // The angles are written for the first pick: lead with its type, a clean product shot first.
   const type = (i: number) => byId.get(picked[i])?.product_type;
   const best = heroes.findIndex((h, i) => h?.kind === "cutout" && (i === 0 || sameType(type(i), type(0))));

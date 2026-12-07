@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { db } from "@/adapters/db/server";
 import { signedUrls } from "@/adapters/storage";
+import { explain } from "@/core/errors";
 import type { Kit } from "@/core/kit";
 import { AppHeader } from "../app-header";
 
@@ -17,11 +18,12 @@ async function Campaigns({ searchParams }: { searchParams: PageProps<"/campaigns
   const { filter: f } = await searchParams;
   const filter: Filter = f === "draft" || f === "approved" ? f : "all";
   const supabase = await db();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("campaigns")
     .select("id, name, status, brand_id, updated_at, brands!inner(kit), ads(variants(png_path, status, approved_at, created_at))")
     .neq("status", "archived")
     .order("updated_at", { ascending: false });
+  if (error) return <p className="rounded-2xl border border-red-200 bg-red-50 p-6 text-red-900">Your campaigns couldn&apos;t load: {explain(error)}</p>;
   const rows = (data ?? []).map((c) => {
     const latest = c.ads.map((a) => {
       const done = a.variants.filter((v) => v.status === "ready").sort((x, y) => y.created_at.localeCompare(x.created_at));

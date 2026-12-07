@@ -1,6 +1,7 @@
 "use client";
 import { Check } from "lucide-react";
-import { useOptimistic, useTransition } from "react";
+import { useOptimistic, useState, useTransition } from "react";
+import { failure, lost } from "@/core/errors";
 import { priceTag } from "@/features/composer/layers";
 import { chooseProduct } from "./actions";
 import type { Candidate } from "./candidate";
@@ -8,6 +9,7 @@ import type { Candidate } from "./candidate";
 export function ProductChooser({ campaignId, products, selected, recommended }: { campaignId: string; products: Candidate[]; selected: string | null; recommended: string | null }) {
   const [current, setCurrent] = useOptimistic(selected);
   const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
@@ -22,7 +24,8 @@ export function ProductChooser({ campaignId, products, selected, recommended }: 
               onClick={() =>
                 start(async () => {
                   setCurrent(p.id);
-                  await chooseProduct(campaignId, p.id);
+                  const error = failure(await chooseProduct(campaignId, p.id).catch(lost));
+                  setError(error && `Couldn't use ${p.title}: ${error}`);
                 })
               }
               className={`group relative overflow-hidden rounded-2xl border bg-card text-left transition ${on ? "border-ink ring-2 ring-ink" : "border-line hover:border-subtle"}`}
@@ -45,6 +48,7 @@ export function ProductChooser({ campaignId, products, selected, recommended }: 
         })}
       </div>
       {pending && <p className="text-sm text-subtle">Getting this product ready. A different kind of product gets its own three angles…</p>}
+      {error && <p className="text-sm text-red-700">{error}</p>}
     </div>
   );
 }

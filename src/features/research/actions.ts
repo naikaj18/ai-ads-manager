@@ -3,6 +3,7 @@ import { lookup } from "node:dns/promises";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { db } from "@/adapters/db/server";
+import { guard } from "@/adapters/guard";
 import { parseStoreUrl } from "@/core/url";
 import { research } from ".";
 
@@ -11,6 +12,11 @@ import { research } from ".";
  * brings them back with the URL filled in. Research runs after the response, so a closed tab doesn't stop it.
  */
 export async function startResearch(_: string | null, form: FormData) {
+  const r = await guard(() => start(form));
+  return typeof r === "object" && r ? r.error : r;
+}
+
+async function start(form: FormData) {
   const url = String(form.get("url") ?? "");
   const target = parseStoreUrl(url);
   if ("error" in target) return target.error;
@@ -26,14 +32,7 @@ export async function startResearch(_: string | null, form: FormData) {
     .upsert({ domain: target.domain, url: target.origin, status: "researching", error: null, progress: [] }, { onConflict: "workspace_id,domain" })
     .select("id, domain, url, kit")
     .single();
-  if (error) {
-    console.error("brand upsert failed", error);
-    return "Couldn't start research. Try again.";
-  }
+  if (error) throw new Error(`Couldn't start research: ${error.message}`);
   after(() => research(supabase, brand));
   redirect(`/discover/${brand.id}`);
-}
-
-export async function retryResearch(form: FormData) {
-  await startResearch(null, form);
 }

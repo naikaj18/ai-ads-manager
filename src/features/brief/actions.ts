@@ -3,7 +3,8 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { track } from "@/adapters/db/events";
-import { db } from "@/adapters/db/server";
+import { db, saved } from "@/adapters/db/server";
+import { guard } from "@/adapters/guard";
 import type { Json } from "@/adapters/db/types";
 import { upcomingMoment } from "@/core/season";
 import type { Format, Look } from "@/features/composer/layers";
@@ -31,50 +32,55 @@ const PRODUCT = "id, workspace_id, title, product_type, price, compare_at_price,
 
 /**
  * Any product of the brand can lead. One without an ad photo yet gets it now, and one of another product type than
- * the current hero gets three angles written for it. Returns why a product can't be used.
+ * the current hero gets three angles written for it.
  */
-export async function chooseProduct(campaignId: string, productId: string): Promise<string | null> {
-  const { supabase, campaign } = await draft(campaignId);
-  const [{ data: p, error }, { data: current }] = await Promise.all([
-    supabase.from("products").select(PRODUCT).eq("id", id.parse(productId)).eq("brand_id", campaign.brand_id).single(),
-    campaign.product_id ? supabase.from("products").select("product_type").eq("id", campaign.product_id).single() : { data: null },
-  ]);
-  if (error) throw new Error("Product not found.");
-  if (!p.hero && !(await findHero(supabase, p).catch(() => null))) return "This product has no photo that works in an ad. Pick another one.";
-  const brief = campaign.brief as unknown as Brief;
-  const rewritten = p.id !== campaign.product_id && !sameType(current?.product_type, p.product_type) ? await anglesFor(campaign.brands.kit, withSeason(campaign.direction, brief.moment), p) : null;
-  const next: Brief = {
-    ...brief,
-    candidates: brief.candidates.includes(p.id) ? brief.candidates : [...brief.candidates, p.id],
-    ...(rewritten && { angles: rewritten.angles, note: rewritten.note }),
-  };
-  await supabase.from("campaigns").update({ product_id: p.id, brief: next as unknown as NonNullable<Json> }).eq("id", campaign.id);
-  await track(supabase, "product_chosen", { campaignId, suggested: brief.candidates.includes(p.id), rewritten: !!rewritten });
-  refresh();
-  return null;
+export async function chooseProduct(campaignId: string, productId: string) {
+  return guard(async () => {
+    const { supabase, campaign } = await draft(campaignId);
+    const [{ data: p, error }, { data: current }] = await Promise.all([
+      supabase.from("products").select(PRODUCT).eq("id", id.parse(productId)).eq("brand_id", campaign.brand_id).single(),
+      campaign.product_id ? supabase.from("products").select("product_type").eq("id", campaign.product_id).single() : { data: null },
+    ]);
+    if (error) throw new Error("Product not found.");
+    if (!p.hero && !(await findHero(supabase, p))) throw new Error("This product has no photo that works in an ad. Pick another one.");
+    const brief = campaign.brief as unknown as Brief;
+    const rewritten = p.id !== campaign.product_id && !sameType(current?.product_type, p.product_type) ? await anglesFor(campaign.brands.kit, withSeason(campaign.direction, brief.moment), p) : null;
+    const next: Brief = {
+      ...brief,
+      candidates: brief.candidates.includes(p.id) ? brief.candidates : [...brief.candidates, p.id],
+      ...(rewritten && { angles: rewritten.angles, note: rewritten.note }),
+    };
+    saved(await supabase.from("campaigns").update({ product_id: p.id, brief: next as unknown as NonNullable<Json> }).eq("id", campaign.id));
+    await track(supabase, "product_chosen", { campaignId, suggested: brief.candidates.includes(p.id), rewritten: !!rewritten });
+    refresh();
+  });
 }
 
 /** "Browse all products": the whole catalog, searched by title and filtered by type. */
 export async function browseProducts(brandId: string, query: string, type: string | null) {
-  const text = z.string().trim().max(80).parse(query);
-  const supabase = await db();
-  let q = supabase.from("products").select(PRODUCT).eq("brand_id", id.parse(brandId)).eq("available", true).order("title").limit(PAGE);
-  if (text) q = q.ilike("title", `%${text.replace(/[\\%_]/g, "\\$&")}%`);
-  if (type !== null) q = q.eq("product_type", z.string().max(120).parse(type));
-  const { data, error } = await q;
-  if (error) throw new Error(error.message);
-  return data.map(toCandidate);
+  return guard(async () => {
+    const text = z.string().trim().max(80).parse(query);
+    const supabase = await db();
+    let q = supabase.from("products").select(PRODUCT).eq("brand_id", id.parse(brandId)).eq("available", true).order("title").limit(PAGE);
+    if (text) q = q.ilike("title", `%${text.replace(/[\\%_]/g, "\\$&")}%`);
+    if (type !== null) q = q.eq("product_type", z.string().max(120).parse(type));
+    const { data, error } = await q;
+    if (error) throw new Error(error.message);
+    return data.map(toCandidate);
+  });
 }
 
 /** "Adjust direction": the marketer says what to change and the agent rewrites the brief. */
 export async function adjustDirection(campaignId: string, direction: string) {
-  const { supabase, campaign } = await draft(campaignId);
-  const text = z.string().trim().min(3).max(600).parse(direction);
-  const { moment } = campaign.brief as unknown as Brief;
-  const { brief, productId } = await writeBrief(supabase, campaign.brands, withSeason(text, moment));
-  await supabase.from("campaigns").update({ brief: { ...brief, moment } as unknown as NonNullable<Json>, product_id: productId, direction: text }).eq("id", campaign.id);
-  await track(supabase, "brief_adjusted", { campaignId, direction: text.slice(0, 200) });
-  refresh();
+  return guard(async () => {
+    const { supabase, campaign } = await draft(campaignId);
+    const text = z.string().trim().min(3).max(600).parse(direction);
+    const { moment } = campaign.brief as unknown as Brief;
+    const { brief, productId } = await writeBrief(supabase, campaign.brands, withSeason(text, moment));
+    saved(await supabase.from("campaigns").update({ brief: { ...brief, moment } as unknown as NonNullable<Json>, product_id: productId, direction: text }).eq("id", campaign.id));
+    await track(supabase, "brief_adjusted", { campaignId, direction: text.slice(0, 200) });
+    refresh();
+  });
 }
 
 /**
@@ -83,38 +89,44 @@ export async function adjustDirection(campaignId: string, direction: string) {
  * everyday angles back.
  */
 export async function setSeason(campaignId: string, on: boolean, offer: string) {
-  const { supabase, campaign } = await draft(campaignId);
-  const brief = campaign.brief as unknown as Brief;
-  const deal = z.string().trim().max(32).parse(offer) || null;
-  let next: Brief = { ...brief, moment: on && brief.moment ? { ...brief.moment, offer: deal } : undefined };
-  if (on !== !!brief.moment) {
-    const ahead = on ? upcomingMoment(new Date()) : null;
-    if (on && !ahead) throw new Error("No seasonal moment is coming up.");
-    const moment = ahead ? { name: ahead.name, date: ahead.date, offer: deal } : undefined;
-    const { data: p } = campaign.product_id ? await supabase.from("products").select(PRODUCT).eq("id", campaign.product_id).single() : { data: null };
-    const { angles, note } = await anglesFor(campaign.brands.kit, withSeason(campaign.direction, moment), p);
-    next = { ...next, moment, angles, note };
-  }
-  const { error } = await supabase.from("campaigns").update({ brief: next as unknown as NonNullable<Json> }).eq("id", campaign.id);
-  if (error) throw new Error(error.message);
-  await track(supabase, "season_set", { campaignId, moment: next.moment?.name ?? null, offer: !!deal });
-  refresh();
+  return guard(async () => {
+    const { supabase, campaign } = await draft(campaignId);
+    const brief = campaign.brief as unknown as Brief;
+    const deal = z.string().trim().max(32).parse(offer) || null;
+    let next: Brief = { ...brief, moment: on && brief.moment ? { ...brief.moment, offer: deal } : undefined };
+    if (on !== !!brief.moment) {
+      const ahead = on ? upcomingMoment(new Date()) : null;
+      if (on && !ahead) throw new Error("No seasonal moment is coming up.");
+      const moment = ahead ? { name: ahead.name, date: ahead.date, offer: deal } : undefined;
+      const { data: p } = campaign.product_id ? await supabase.from("products").select(PRODUCT).eq("id", campaign.product_id).single() : { data: null };
+      const { angles, note } = await anglesFor(campaign.brands.kit, withSeason(campaign.direction, moment), p);
+      next = { ...next, moment, angles, note };
+    }
+    const { error } = await supabase.from("campaigns").update({ brief: next as unknown as NonNullable<Json> }).eq("id", campaign.id);
+    if (error) throw new Error(error.message);
+    await track(supabase, "season_set", { campaignId, moment: next.moment?.name ?? null, offer: !!deal });
+    refresh();
+  });
 }
 
 /** The approval checkpoint: only this starts image generation. */
 export async function approveBrief(campaignId: string, look: Look, format: Format) {
-  const { supabase, campaign } = await draft(campaignId);
-  await createAds(supabase, campaign.id, z.enum(["scene", "plain", "photo"]).parse(look), z.enum(["interstitial", "story", "feed", "landscape"]).parse(format));
-  await track(supabase, "brief_approved", { campaignId, look, format });
-  redirect(`/studio/${campaign.id}`);
+  return guard(async () => {
+    const { supabase, campaign } = await draft(campaignId);
+    await createAds(supabase, campaign.id, z.enum(["scene", "plain", "photo"]).parse(look), z.enum(["interstitial", "story", "feed", "landscape"]).parse(format));
+    await track(supabase, "brief_approved", { campaignId, look, format });
+    redirect(`/studio/${campaign.id}`);
+  });
 }
 
 export async function newBrief(brandId: string) {
-  const supabase = await db();
-  const { data: brand, error } = await supabase.from("brands").select("id, kit").eq("id", id.parse(brandId)).single();
-  if (error) throw new Error("Brand not found.");
-  await draftCampaign(supabase, brand);
-  redirect(`/discover/${brand.id}`);
+  return guard(async () => {
+    const supabase = await db();
+    const { data: brand, error } = await supabase.from("brands").select("id, kit").eq("id", id.parse(brandId)).single();
+    if (error) throw new Error("Brand not found.");
+    await draftCampaign(supabase, brand);
+    redirect(`/discover/${brand.id}`);
+  });
 }
 
 const KitInput = z.object({
@@ -132,9 +144,11 @@ export type KitInput = z.infer<typeof KitInput>;
 
 /** What the marketer corrects becomes theirs: locked, so research never overwrites it. */
 export async function saveKit(brandId: string, input: KitInput) {
-  const { logo, ...kit } = KitInput.parse(input);
-  const supabase = await db();
-  const edited = await editKit(supabase, id.parse(brandId), { ...kit, logo: logo || undefined });
-  await track(supabase, "kit_edited", { brandId, edited });
-  refresh();
+  return guard(async () => {
+    const { logo, ...kit } = KitInput.parse(input);
+    const supabase = await db();
+    const edited = await editKit(supabase, id.parse(brandId), { ...kit, logo: logo || undefined });
+    await track(supabase, "kit_edited", { brandId, edited });
+    refresh();
+  });
 }

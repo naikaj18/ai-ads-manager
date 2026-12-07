@@ -23,3 +23,9 @@ export async function db() {
 }
 
 export type Db = Awaited<ReturnType<typeof db>>;
+
+/** A write's result, or the database's reason for refusing it as an error. */
+export function saved<R extends { error: { message: string } | null }>(r: R) {
+  if (r.error) throw new Error(`The database refused the change: ${r.error.message}`);
+  return r;
+}

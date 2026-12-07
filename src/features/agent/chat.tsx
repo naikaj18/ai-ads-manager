@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Conversation, ConversationContent, ConversationScrollButton } from "@/components/ai-elements/conversation";
 import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message";
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from "@/components/ai-elements/prompt-input";
+import { explain } from "@/core/errors";
 import type { AgentMessage } from "./tools";
 
 const LABELS: Record<string, string> = { reviseAd: "Start a new version", editCopy: "Update the copy", setBackground: "Switch the background", setFormat: "Change the format" };
@@ -40,8 +41,10 @@ export function CreativeDirector({ campaignId, initialMessages, intro, steps }: 
     transport: new DefaultChatTransport({ api: "/api/agent", prepareSendMessagesRequest: ({ id, messages }) => ({ body: { id, messages } }) }),
     onFinish: () => router.refresh(),
   });
+  // A failed message leaves the chat in "error": the marketer can still send again.
+  const idle = status === "ready" || status === "error";
   const send = (t: string) => {
-    if (!t.trim() || status !== "ready") return;
+    if (!t.trim() || !idle) return;
     sendMessage({ text: t });
     setText("");
   };
@@ -74,7 +77,7 @@ export function CreativeDirector({ campaignId, initialMessages, intro, steps }: 
             </Message>
           ))}
           {status === "submitted" && <p className="animate-pulse text-sm text-subtle">Thinking…</p>}
-          {error && <p className="text-sm text-red-800">Something went wrong. Send your message again.</p>}
+          {error && <p className="text-sm text-red-800">That message failed: {explain(error)} Send it again.</p>}
         </ConversationContent>
         <ConversationScrollButton />
       </Conversation>
@@ -82,7 +85,7 @@ export function CreativeDirector({ campaignId, initialMessages, intro, steps }: 
         <p className="text-sm font-medium">What should we improve?</p>
         <div className="flex flex-wrap gap-2">
           {CHIPS.map((c) => (
-            <button key={c} disabled={status !== "ready"} onClick={() => send(`${c} for all three ads.`)} className="rounded-full border border-line bg-card px-3 py-1 text-sm hover:border-ink disabled:opacity-50">
+            <button key={c} disabled={!idle} onClick={() => send(`${c} for all three ads.`)} className="rounded-full border border-line bg-card px-3 py-1 text-sm hover:border-ink disabled:opacity-50">
               {c}
             </button>
           ))}
@@ -92,7 +95,7 @@ export function CreativeDirector({ campaignId, initialMessages, intro, steps }: 
             <PromptInputTextarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Give feedback…" />
           </PromptInputBody>
           <PromptInputFooter className="justify-end">
-            <PromptInputSubmit status={status} onStop={stop} disabled={!text.trim() && status === "ready"} />
+            <PromptInputSubmit status={status} onStop={stop} disabled={!text.trim() && idle} />
           </PromptInputFooter>
         </PromptInput>
       </div>

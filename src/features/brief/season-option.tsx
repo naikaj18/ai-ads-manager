@@ -1,6 +1,7 @@
 "use client";
 import { Sparkles } from "lucide-react";
 import { useState, useTransition } from "react";
+import { failure, lost } from "@/core/errors";
 import type { Moment } from "@/core/season";
 import type { Brief } from ".";
 import { setSeason } from "./actions";
@@ -24,12 +25,8 @@ export function SeasonOption({ campaignId, upcoming, active, suggestions }: Prop
   const days = upcoming?.days ?? 0;
   const run = (on: boolean) =>
     start(async () => {
-      try {
-        await setSeason(campaignId, on, offer);
-        setError(null);
-      } catch {
-        setError("Couldn't rewrite the angles. Try again.");
-      }
+      const error = failure(await setSeason(campaignId, on, offer).catch(lost));
+      setError(error && `Couldn't rewrite the angles: ${error}`);
     });
 
   return (

@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { db } from "@/adapters/db/server";
+import { explain } from "@/core/errors";
 import { upcomingMoment } from "@/core/season";
 import type { ProductImage } from "@/core/catalog";
 import type { Kit } from "@/core/kit";
@@ -10,8 +11,8 @@ import { productTypes, type Brief } from "@/features/brief";
 import { BrandCard } from "@/features/brief/brand-card";
 import { BriefView } from "@/features/brief/brief-view";
 import { NewBriefButton } from "@/features/brief/new-brief-button";
-import { retryResearch } from "@/features/research/actions";
 import { ResearchProgress } from "@/features/research/progress";
+import { ReadAgain } from "@/features/research/read-again";
 import { toCandidate } from "@/features/brief/candidate";
 import { AppHeader } from "../../app-header";
 
@@ -22,10 +23,11 @@ const STUCK_MS = 4 * 60_000;
 async function Discover({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const supabase = await db();
-  const [{ data: brand }, { data: campaign }] = await Promise.all([
+  const [{ data: brand, error }, { data: campaign, error: campaignError }] = await Promise.all([
     supabase.from("brands").select("id, domain, url, status, progress, kit, insight, error, updated_at").eq("id", id).maybeSingle(),
     supabase.from("campaigns").select("id, brief, product_id").eq("brand_id", id).eq("status", "brief").order("created_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
+  if (error || campaignError) return <p className="rounded-2xl border border-red-200 bg-red-50 p-6 text-red-900">This brand couldn&apos;t load: {explain(error ?? campaignError)}</p>;
   if (!brand) notFound();
   const kit = brand.kit as Partial<Kit>;
   // Server component: rendered per request, so reading the clock here is fine.
@@ -34,13 +36,18 @@ async function Discover({ params }: { params: Promise<{ id: string }> }) {
 
   if (brand.status === "failed" || stuck)
     return (
-      <form action={retryResearch} className="mx-auto max-w-lg space-y-4 rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
-        <p className="text-red-900">{stuck ? "Research stopped before finishing." : brand.error}</p>
-        <input type="hidden" name="url" value={brand.url} />
-        <input type="hidden" name="force" value="1" />
-        <button className="rounded-full bg-ink px-5 py-2 text-paper hover:bg-signal">Try again</button>
-      </form>
+      <div className="mx-auto max-w-lg space-y-4 rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
+        <p className="text-red-900">{stuck ? "Research stopped before finishing: the server ended it, most likely on its time limit." : brand.error}</p>
+        <ReadAgain url={brand.url} label="Try again" className="rounded-full bg-ink px-5 py-2 text-paper hover:bg-signal disabled:opacity-60" />
+      </div>
     );
+  // What the last research run couldn't read or work out, and why.
+  const notes = brand.error && (
+    <div className="space-y-1 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+      <p className="font-medium">When we last read the store:</p>
+      <p className="whitespace-pre-line">{brand.error}</p>
+    </div>
+  );
 
   if (brand.status === "researching") {
     const { data: products } = await supabase.from("products").select("images").eq("brand_id", id).limit(5);
@@ -58,6 +65,7 @@ async function Discover({ params }: { params: Promise<{ id: string }> }) {
     return (
       <div className="space-y-8">
         <h1 className="text-4xl font-semibold tracking-tight">Your brand</h1>
+        {notes}
         <BrandCard brandId={brand.id} kit={kit} />
         <NewBriefButton brandId={brand.id} label="Plan a new campaign" />
       </div>
@@ -75,11 +83,18 @@ async function Discover({ params }: { params: Promise<{ id: string }> }) {
   return (
     <>
       <Stepper at="Create" />
+      {notes}
       <BriefView
         brandId={brand.id}
         storeUrl={brand.url}
         season={upcomingMoment(new Date())}
-        campaignId={campaign.id} kit={kit} brief={brief} products={products} selected={campaign.product_id} types={types} />
+        campaignId={campaign.id}
+        kit={kit}
+        brief={brief}
+        products={products}
+        selected={campaign.product_id}
+        types={types}
+      />
     </>
   );
 }

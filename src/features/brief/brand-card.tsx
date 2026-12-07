@@ -1,6 +1,7 @@
 "use client";
 import { Pencil } from "lucide-react";
 import { useState, useTransition } from "react";
+import { failure, lost } from "@/core/errors";
 import type { Field, Kit } from "@/core/kit";
 import { saveKit, type KitInput } from "./actions";
 
@@ -42,13 +43,9 @@ export function BrandCard({ brandId, kit }: { brandId: string; kit: Partial<Kit>
       colors: { primary: s("primary"), background: s("background"), text: s("text"), secondary: c?.secondary ?? null, accent: c?.accent ?? null },
     };
     start(async () => {
-      try {
-        await saveKit(brandId, input);
-        setError(null);
-        setEditing(false);
-      } catch {
-        setError("Couldn't save. Check the logo URL and try again.");
-      }
+      const error = failure(await saveKit(brandId, input).catch(lost));
+      setError(error && `Couldn't save: ${error}`);
+      if (!error) setEditing(false);
     });
   };
 

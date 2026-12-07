@@ -33,7 +33,7 @@ export type Profile = z.infer<typeof Profile>;
 
 /**
  * Most brand fonts are licensed, so Google Fonts doesn't serve them and every ad fell back to Inter: each missing one gets
- * the closest free family, marked as inferred. Still missing (or the model failed): the scraped names, drawn in Inter.
+ * the closest free family, marked as inferred. Still missing: the scraped names, drawn in Inter. Throws when the model fails.
  */
 export async function freeFonts(fonts: Fonts | null): Promise<Field<Fonts>> {
   if (!fonts) return field<Fonts>(null, "scraped");
@@ -46,8 +46,8 @@ export async function freeFonts(fonts: Fonts | null): Promise<Field<Fonts>> {
     output: Output.object({ schema: z.object({ heading: z.string().max(40), body: z.string().max(40) }) }),
     maxRetries: 1,
     abortSignal: AbortSignal.timeout(20_000),
-  }).catch((e) => (console.error("font stand-ins failed", e), { output: null }));
-  const pick = { heading: free[0] ? fonts.heading : (output?.heading ?? ""), body: free[1] ? fonts.body : (output?.body ?? "") };
+  });
+  const pick = { heading: free[0] ? fonts.heading : output.heading, body: free[1] ? fonts.body : output.body };
   const ok = await Promise.all([pick.heading, pick.body].map((f) => !!f && onGoogleFonts(f)));
   if (!ok[0]) return field(fonts, "scraped");
   return field({ heading: pick.heading, body: ok[1] ? pick.body : pick.heading }, "inferred", `Free stand-ins for ${name(fonts.heading)} / ${name(fonts.body)}`);

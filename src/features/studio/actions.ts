@@ -2,7 +2,8 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { track } from "@/adapters/db/events";
-import { db } from "@/adapters/db/server";
+import { db, saved } from "@/adapters/db/server";
+import { guard } from "@/adapters/guard";
 import { signedUrls } from "@/adapters/storage";
 import { MAX_BLUR, type Layers } from "@/features/composer/layers";
 import { drawnOf, refine, retry } from "./generate";
@@ -38,36 +39,44 @@ const Refinement = z.object({
 });
 
 export async function refineAd(adId: string, input: z.infer<typeof Refinement>) {
-  const { feedback, ...rest } = Refinement.parse(input);
-  await refine(await db(), id.parse(adId), { feedback: feedback || undefined, ...rest });
-  refresh();
+  return guard(async () => {
+    const { feedback, ...rest } = Refinement.parse(input);
+    await refine(await db(), id.parse(adId), { feedback: feedback || undefined, ...rest });
+    refresh();
+  });
 }
 
 /** One approved version per ad: approving a version (e.g. "use the original") replaces the ad's earlier approval. */
 export async function setApproved(variantId: string, approved: boolean) {
-  const supabase = await db();
-  const { data: v, error } = await supabase.from("variants").select("ad_id").eq("id", id.parse(variantId)).single();
-  if (error) throw new Error("Version not found.");
-  if (approved) await supabase.from("variants").update({ approved_at: null }).eq("ad_id", v.ad_id).neq("id", variantId);
-  await supabase.from("variants").update({ approved_at: approved ? new Date().toISOString() : null }).eq("id", variantId);
-  await track(supabase, approved ? "approved" : "unapproved", { variantId });
-  refresh();
+  return guard(async () => {
+    const supabase = await db();
+    const { data: v, error } = await supabase.from("variants").select("ad_id").eq("id", id.parse(variantId)).single();
+    if (error) throw new Error("Version not found.");
+    if (approved) saved(await supabase.from("variants").update({ approved_at: null }).eq("ad_id", v.ad_id).neq("id", variantId));
+    saved(await supabase.from("variants").update({ approved_at: approved ? new Date().toISOString() : null }).eq("id", variantId));
+    await track(supabase, approved ? "approved" : "unapproved", { variantId });
+    refresh();
+  });
 }
 
 /** What the layout editor draws: a finished version's layers, its colors as drawn, and its layer images. */
 export async function layoutOf(variantId: string) {
-  const supabase = await db();
-  const { data: v } = await supabase.from("variants").select("layers, background_path").eq("id", id.parse(variantId)).eq("status", "ready").maybeSingle();
-  if (!v?.background_path) throw new Error("This version isn't ready.");
-  const l = v.layers as unknown as Layers;
-  const [urls, drawn] = await Promise.all([
-    signedUrls(supabase, [v.background_path, ...(l.product ? [l.product.path] : []), ...(l.logo.path ? [l.logo.path] : [])]),
-    drawnOf(supabase, l, v.background_path),
-  ]);
-  return { layers: { ...l, drawn }, background: urls.get(v.background_path)!, product: l.product ? (urls.get(l.product.path) ?? null) : null, logo: l.logo.path ? (urls.get(l.logo.path) ?? null) : null };
+  return guard(async () => {
+    const supabase = await db();
+    const { data: v } = await supabase.from("variants").select("layers, background_path").eq("id", id.parse(variantId)).eq("status", "ready").maybeSingle();
+    if (!v?.background_path) throw new Error("This version isn't ready.");
+    const l = v.layers as unknown as Layers;
+    const [urls, drawn] = await Promise.all([
+      signedUrls(supabase, [v.background_path, ...(l.product ? [l.product.path] : []), ...(l.logo.path ? [l.logo.path] : [])]),
+      drawnOf(supabase, l, v.background_path),
+    ]);
+    return { layers: { ...l, drawn }, background: urls.get(v.background_path)!, product: l.product ? (urls.get(l.product.path) ?? null) : null, logo: l.logo.path ? (urls.get(l.logo.path) ?? null) : null };
+  });
 }
 
 export async function retryAd(adId: string) {
-  await retry(await db(), id.parse(adId));
-  refresh();
+  return guard(async () => {
+    await retry(await db(), id.parse(adId));
+    refresh();
+  });
 }

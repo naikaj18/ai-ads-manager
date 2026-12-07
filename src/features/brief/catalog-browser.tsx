@@ -3,6 +3,7 @@ import { Search } from "lucide-react";
 import { useEffect, useState, useTransition } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
+import { failure, lost } from "@/core/errors";
 import { priceTag } from "@/features/composer/layers";
 import { browseProducts, chooseProduct } from "./actions";
 import { PAGE, type Candidate } from "./candidate";
@@ -33,10 +34,9 @@ export function CatalogBrowser({ brandId, campaignId, types }: Props) {
     let live = true;
     const wait = setTimeout(
       () =>
-        browseProducts(brandId, query, type).then(
-          (r) => live && setResults(r),
-          () => live && setError("Couldn't load the products. Try again."),
-        ),
+        browseProducts(brandId, query, type)
+          .catch(lost)
+          .then((r) => live && ("error" in r ? setError(`Couldn't load the products: ${r.error}`) : setResults(r))),
       250,
     );
     return () => {
@@ -49,13 +49,9 @@ export function CatalogBrowser({ brandId, campaignId, types }: Props) {
     setPicked(p.id);
     setError(null);
     start(async () => {
-      try {
-        const why = await chooseProduct(campaignId, p.id);
-        if (why) setError(why);
-        else setOpen(false);
-      } catch {
-        setError("Couldn't use this product. Try another one.");
-      }
+      const error = failure(await chooseProduct(campaignId, p.id).catch(lost));
+      if (error) setError(`Couldn't use this product: ${error}`);
+      else setOpen(false);
     });
   };
 

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useId, useState, useTransition, type PointerEvent } from "react";
 import { readableOn } from "@/core/color";
+import { failure, lost, type Failed } from "@/core/errors";
 import { same } from "@/core/same";
 import { blurOf, FOCUS_SHARP, focusOf, frameOf, MAX_BLUR, productBox, type Box, type Layers, type Part, type Spot } from "@/features/composer/layers";
 import { fontNames, Overlay } from "@/features/composer/overlay";
@@ -28,7 +29,7 @@ interface Props {
  * with, in the brand's fonts; saving draws the real PNG as a new version.
  */
 export function LayoutEditor({ adId, variantId, onClose }: Props) {
-  const [data, setData] = useState<Awaited<ReturnType<typeof layoutOf>> | null>(null);
+  const [data, setData] = useState<Exclude<Awaited<ReturnType<typeof layoutOf>>, Failed> | null>(null);
   const [l, setL] = useState<Layers | null>(null);
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
   const [selected, setSelected] = useState<Target>("copy");
@@ -38,13 +39,13 @@ export function LayoutEditor({ adId, variantId, onClose }: Props) {
   const [drag, setDrag] = useState<{ target: Target; x: number; y: number; from: Box } | null>(null);
 
   useEffect(() => {
-    layoutOf(variantId).then(
-      (d) => {
+    layoutOf(variantId)
+      .catch(lost)
+      .then((d) => {
+        if ("error" in d) return setError(`This version can't be edited: ${d.error}`);
         setData(d);
         setL(d.layers);
-      },
-      () => setError("This version can't be edited yet."),
-    );
+      });
   }, [variantId]);
   if (!data || !l) return <p className="py-24 text-center text-subtle">{error ?? "Loading the layers…"}</p>;
 
@@ -107,13 +108,10 @@ export function LayoutEditor({ adId, variantId, onClose }: Props) {
   const productGrab = grab("product");
   const save = () =>
     start(async () => {
-      try {
-        const keys = (Object.keys(COLORS) as (keyof typeof COLORS)[]).filter((c) => l.style[c] !== data.layers.style[c]);
-        await refineAd(adId, { place: l.place ?? null, colors: Object.fromEntries(keys.map((c) => [c, l.style[c]])), ...(blur !== blurOf(data.layers) && { blur }) });
-        onClose();
-      } catch {
-        setError("That didn't save. Try again.");
-      }
+      const keys = (Object.keys(COLORS) as (keyof typeof COLORS)[]).filter((c) => l.style[c] !== data.layers.style[c]);
+      const error = failure(await refineAd(adId, { place: l.place ?? null, colors: Object.fromEntries(keys.map((c) => [c, l.style[c]])), ...(blur !== blurOf(data.layers) && { blur }) }).catch(lost));
+      if (error) return setError(`That didn't save: ${error}`);
+      onClose();
     });
 
   return (

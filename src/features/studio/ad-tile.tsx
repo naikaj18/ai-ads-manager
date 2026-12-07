@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState, useTransition } from "react";
+import { failure, lost } from "@/core/errors";
 import { FRAMES } from "@/features/composer/layers";
 import { retryAd, setApproved } from "./actions";
 import { busy, shown, type AdView } from "./types";
@@ -9,6 +10,8 @@ import { busy, shown, type AdView } from "./types";
 export function AdTile({ ad, index, href }: { ad: AdView; index: number; href: string }) {
   const [why, setWhy] = useState(false);
   const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const act = (work: () => Promise<unknown>) => start(async () => setError(failure(await work().catch(lost))));
   const v = shown(ad);
   const latest = ad.versions.at(-1);
   const working = busy(ad);
@@ -23,7 +26,7 @@ export function AdTile({ ad, index, href }: { ad: AdView; index: number; href: s
         {v?.url ? (
           <img src={v.url} alt={v.copy.headline} className="size-full object-cover" />
         ) : latest?.status === "failed" ? (
-          <div className="flex size-full items-center justify-center p-6 text-center text-sm text-subtle">This ad couldn&apos;t be made.</div>
+          <div className="flex size-full items-center justify-center p-6 text-center text-sm text-subtle">This ad couldn&apos;t be made: {latest.error ?? "no reason was recorded."}</div>
         ) : (
           <div className="flex size-full animate-pulse flex-col items-center justify-center gap-2 bg-gradient-to-b from-line/40 to-line/80 text-sm text-subtle">
             Creating…
@@ -49,14 +52,14 @@ export function AdTile({ ad, index, href }: { ad: AdView; index: number; href: s
           </a>
         )}
         {latest?.status === "failed" && !v ? (
-          <button disabled={pending} onClick={() => start(() => retryAd(ad.id))} className="rounded-full bg-ink px-4 py-2 text-sm text-paper hover:bg-signal disabled:opacity-60">
+          <button disabled={pending} onClick={() => act(() => retryAd(ad.id))} className="rounded-full bg-ink px-4 py-2 text-sm text-paper hover:bg-signal disabled:opacity-60">
             Try again
           </button>
         ) : (
           v && (
             <button
               disabled={pending}
-              onClick={() => start(() => setApproved(v.id, !v.approved))}
+              onClick={() => act(() => setApproved(v.id, !v.approved))}
               className={`rounded-full px-4 py-2 text-sm disabled:opacity-60 ${v.approved ? "border border-line hover:border-ink" : "bg-ink text-paper hover:bg-ok"}`}
             >
               {v.approved ? "Unapprove" : "✓ Approve"}
@@ -67,6 +70,8 @@ export function AdTile({ ad, index, href }: { ad: AdView; index: number; href: s
           Refine
         </Link>
       </div>
+      {error && <p className="text-sm text-red-700">{error}</p>}
+      {v?.error && <p className="text-xs text-amber-800">{v.error}</p>}
       <button onClick={() => setWhy(!why)} aria-expanded={why} className="self-start text-sm text-subtle underline-offset-4 hover:text-ink hover:underline">
         Why this ad? {why ? "↑" : "↗"}
       </button>
