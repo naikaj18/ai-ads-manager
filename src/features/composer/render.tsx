@@ -3,7 +3,7 @@ import { Resvg } from "@resvg/resvg-js";
 import satori from "satori";
 import sharp, { type OverlayOptions } from "sharp";
 import { loadFont } from "./fonts";
-import { CANVAS, CTA_TOP, headlineSize, MARGIN, productBox, TEXT_TOP, textBottom, type Layers } from "./layers";
+import { CANVAS, CTA_TOP, headlineSize, MARGIN, productBox, TEXT_TOP, textBottom, type Box, type Layers } from "./layers";
 
 const LOGO_H = 64;
 const LOGO_BOX = { left: 48, top: 48, width: 440, height: 110 };
@@ -52,8 +52,6 @@ async function lums(img: Buffer, box: Region) {
   return out;
 }
 
-type Box = ReturnType<typeof productBox>;
-
 /** Layer 2, calculated: a tight contact shadow plus a soft ambient one for a cut-out; a soft drop shadow for a card. */
 function shadow(kind: "cutout" | "card", b: Box) {
   const cx = b.left + b.width / 2;
@@ -100,9 +98,11 @@ export async function render(l: Layers, a: { background: Buffer; product: Buffer
 
   if (l.product && a.product) {
     const { width = 1, height = 1 } = await sharp(a.product).metadata();
-    const box = productBox(l.product, { width, height }, l.copy);
+    const box = l.product.box ?? productBox(l.product, { width, height }, l.copy);
     const img = await sharp(a.product).resize(box.width, box.height).png().toBuffer();
-    out.push({ input: shadow(l.product.kind, box) }, { input: l.product.kind === "card" ? await rounded(img, box.width, box.height) : img, left: box.left, top: box.top });
+    // A grounded scene already has the product's real shadow.
+    if (!l.background.grounded) out.push({ input: shadow(l.product.kind, box) });
+    out.push({ input: l.product.kind === "card" ? await rounded(img, box.width, box.height) : img, left: box.left, top: box.top });
   }
 
   const logo = a.logo && (await sharp(a.logo).resize({ height: LOGO_H, width: 380, fit: "inside" }).png().toBuffer());

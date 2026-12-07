@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CANVAS, headlineSize, priceTag, productBox, textBottom, tidyHeadline } from "./layers";
+import { CANVAS, fitsScene, headlineSize, priceTag, productBox, textBottom, tidyHeadline, type Layers } from "./layers";
 
 describe("priceTag", () => {
   it("shows the was-price only for a real discount", () => {
@@ -30,6 +30,23 @@ describe("layout", () => {
   it("grows a wide product when asked for a larger one", () => {
     const wide = { width: 1200, height: 500 };
     expect(productBox({ path: "p", kind: "cutout", scale: 1.2 }, wide, copy).width).toBeGreaterThan(productBox({ path: "p", kind: "cutout", scale: 1 }, wide, copy).width);
+  });
+});
+
+describe("fitsScene", () => {
+  const copy = { headline: "Get a grip.", description: "A comfy finger loop.", cta: "Shop Now" };
+  const product = { path: "p", kind: "cutout" as const, scale: 1, box: productBox({ path: "p", kind: "cutout", scale: 1 }, { width: 600, height: 1000 }, copy) };
+  const painted = { background: { prompt: "", path: null, color: "#fff", grounded: true }, product, copy } as Layers;
+
+  it("keeps a scene painted around the product while the product stays put and the copy stays above it", () => {
+    expect(fitsScene({ ...painted, copy: { ...copy, cta: "Buy now" } }, painted)).toBe(true);
+    expect(fitsScene({ ...painted, product: { ...product, scale: 1.2 } }, painted)).toBe(false);
+    expect(fitsScene({ ...painted, copy: { ...copy, headline: "A much longer headline that wraps onto three full lines here" } }, painted)).toBe(false);
+  });
+
+  it("always fits a scene painted without the product", () => {
+    const loose = { ...painted, background: { ...painted.background, grounded: false } };
+    expect(fitsScene({ ...loose, product: { ...product, scale: 1.2 } }, loose)).toBe(true);
   });
 });
 

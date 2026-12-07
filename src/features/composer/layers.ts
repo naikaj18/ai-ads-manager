@@ -7,16 +7,28 @@ export const MARGIN = 72;
 export const TEXT_TOP = 200;
 export const PRODUCT_BASE = 1490;
 export const CTA_TOP = 1580;
+/** Space between the last line of copy and the top of the product. */
+export const TEXT_GAP = 40;
+
+export interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
 
 /**
- * One ad version as independent layers, back to front. Stored per variant: editing copy or resizing the product
- * re-renders from this document without a new image, and a new background replaces only layer 1.
+ * One ad version as independent layers, back to front. Stored per variant: editing copy re-renders from this document
+ * without a new image, and a new background replaces only layer 1.
  */
 export interface Layers {
-  /** 1. AI scene with no product in it. The prompt is kept so feedback can revise it. */
-  background: { prompt: string; path: string | null; color: string };
-  /** 2 + 3. The store's own photo, cut out (shadow calculated from it) or shown as a card. Null for a brand ad. */
-  product: { path: string; kind: "cutout" | "card"; scale: number } | null;
+  /**
+   * 1. AI scene. The prompt is kept so feedback can revise it. Grounded: painted around the product, so the scene
+   * carries its shadow and light, and the product must stay in the box it was painted in.
+   */
+  background: { prompt: string; path: string | null; color: string; grounded?: boolean };
+  /** 2 + 3. The store's own photo, cut out or shown as a card, and where it sits once placed. Null for a brand ad. */
+  product: { path: string; kind: "cutout" | "card"; scale: number; box?: Box } | null;
   /** 4. The brand's own logo file; its name when there is none. */
   logo: { path: string | null; name: string };
   /** 5 + 6. Headline, description and button, drawn in code. */
@@ -72,10 +84,14 @@ export function planLayers(
 const SIZES = [128, 112, 98, 86, 76];
 const TEXT_W = CANVAS.w - 2 * MARGIN;
 
-/** Largest headline size whose wrapped lines fit in 3 lines and 280px (bold sans ≈ 0.55em per character). */
 /** A model's line break that strands one word ("…your gut\nback.") reads as a mistake: join it. Typed headlines keep theirs. */
 export const tidyHeadline = (headline: string) => headline.replace(/\n(?=\S+$)/, " ");
 
+/** A scene painted around the product only works with the product where it was painted and the copy above it. */
+export const fitsScene = (l: Layers, painted: Layers) =>
+  !painted.background.grounded || (l.product?.scale === painted.product?.scale && textBottom(l.copy) + TEXT_GAP <= (l.product?.box?.top ?? Infinity));
+
+/** Largest headline size whose wrapped lines fit in 3 lines and 280px (bold sans ≈ 0.55em per character). */
 export function headlineSize(text: string) {
   const lines = (size: number) => text.split("\n").reduce((n, part) => n + Math.max(1, Math.ceil((part.length * size * 0.55) / TEXT_W)), 0);
   return SIZES.find((size) => lines(size) <= 3 && lines(size) * size <= 280) ?? SIZES.at(-1)!;
@@ -95,7 +111,7 @@ export function textBottom(copy: Layers["copy"]) {
  */
 export function productBox(p: NonNullable<Layers["product"]>, size: { width: number; height: number }, copy: Layers["copy"]) {
   const base = p.kind === "card" ? PRODUCT_BASE - 20 : PRODUCT_BASE;
-  const room = base - (textBottom(copy) + 40);
+  const room = base - (textBottom(copy) + TEXT_GAP);
   const k = Math.min((room * Math.min(p.scale, 1)) / size.height, ((p.kind === "card" ? 860 : 760) * p.scale) / size.width);
   const width = Math.round(size.width * k);
   const height = Math.round(size.height * k);
