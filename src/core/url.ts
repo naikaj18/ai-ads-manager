@@ -1,3 +1,12 @@
+/** A link taken from store data, kept only when it is a web address (never javascript: or data:). */
+export function webLink(u: string | null) {
+  try {
+    return u && ["http:", "https:"].includes(new URL(u).protocol) ? u : null;
+  } catch {
+    return null;
+  }
+}
+
 const MARKETPLACES = /(^|\.)(amazon|etsy|ebay|walmart|instagram|facebook|tiktok)\.[a-z.]+$/;
 
 export type StoreTarget = { origin: string; domain: string };

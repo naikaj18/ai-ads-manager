@@ -10,7 +10,7 @@ import { upcomingMoment } from "@/core/season";
 import { findHero } from "@/features/image/hero";
 import { editKit } from "@/features/research/kit-edit";
 import { createAds } from "@/features/studio/generate";
-import { anglesFor, draftCampaign, sameType, withSeason, writeBrief, type Brief } from ".";
+import { anglesFor, draftCampaign, rewriteLine, sameType, withSeason, writeBrief, type Brief, type Line } from ".";
 import { PAGE, toCandidate } from "./candidate";
 
 const id = z.string().uuid();
@@ -87,6 +87,20 @@ const AngleEdit = z.object({
   description: z.string().trim().max(90),
   cta: z.string().trim().min(2).max(24),
 });
+
+const Words = z.object({ headline: z.string().max(60), description: z.string().max(90), cta: z.string().max(24) });
+
+/** "Rewrite" while editing the message: the agent writes a new headline or description. Nothing is saved until the marketer saves. */
+export async function rewriteWords(campaignId: string, line: Line, words: z.infer<typeof Words>) {
+  return guard(async () => {
+    const { supabase, campaign } = await draft(campaignId);
+    const brief = campaign.brief as unknown as Brief;
+    const { data: p } = campaign.product_id ? await supabase.from("products").select("title, product_type").eq("id", campaign.product_id).single() : { data: null };
+    const text = await rewriteLine(campaign.brands.kit, withSeason(campaign.direction, brief.moment), brief.angles[0], p, z.enum(["headline", "description"]).parse(line), Words.parse(words));
+    await track(supabase, "line_rewritten", { campaignId, line });
+    return text;
+  });
+}
 
 /** The marketer rewrites one angle before any ad is made. Words they changed are theirs: revisions keep them as typed. */
 export async function editAngle(campaignId: string, index: number, edit: z.infer<typeof AngleEdit>) {

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { MODELS } from "@/adapters/llm";
 import { clean } from "@/features/brief";
 import type { Box, Composition } from "@/features/composer/layers";
-import { isPackshot } from "./photo";
+import { isPackshot, isWhole } from "./photo";
 
 /** Studio's backdrop: the only pixels image generation makes in the first batch. Without the last line models paint the quiet areas as flat panels. */
 export const STUDIO_PROMPT = [
@@ -16,13 +16,13 @@ export const STUDIO_PROMPT = [
 export const IVORY = "#f3eee6";
 /** Editorial's canvas. */
 export const WARM = "#e8e1d5";
-/** A close-up narrower than this in the store's photo would be blown up past 1.7x in Detail's band: soft, so not used. */
+/** A close-up photo narrower than this would be blown up past 1.7x in Detail's band: soft, so not used. */
 export const MIN_DETAIL = 640;
 
 /** What the reviewer is told each composition is meant to look like. */
 export const DESIGNS: Record<Composition, string> = {
   studio: "By design this is a studio shot: the store's product cut out on an empty ivory backdrop, copy centered above it.",
-  detail: "By design the band is a close-up from one of the store's own photos (often not the reference photo) on a solid brand-color field, copy above it.",
+  detail: "By design the band is the store's own close-up photo (not the reference photo) on a solid brand-color field, copy above it.",
   editorial: "By design the store's own photo is shown whole in a thin frame on a plain warm canvas, everything aligned to the left edge.",
   spotlight: "By design the store's product is cut out on a solid brand-color field, the copy below it.",
 };
@@ -66,17 +66,15 @@ export function detailCrop(r: Box, size: { width: number; height: number }, aspe
 }
 
 const Pick = z.object({
-  photo: z.number().int().describe("The photo number, or -1 when no photo has a recognizable detail at that size"),
-  x: z.number().describe("The region's left edge, as a share of the photo's width (0 to 1)"),
-  y: z.number().describe("The region's top edge, as a share of the photo's height (0 to 1)"),
-  width: z.number().describe("The region's width, as a share of the photo's width"),
-  height: z.number().describe("The region's height, as a share of the photo's height"),
+  photo: z.number().int().describe("The number of the photo that is itself a close-up of the product, or -1 when none is"),
+  x: z.number().describe("The center of its most telling detail, as a share of the photo's width (0 to 1)"),
+  y: z.number().describe("The center of its most telling detail, as a share of the photo's height (0 to 1)"),
   faceBottom: z.number().describe("Just below the chin of the lowest face in that photo, as a share of its height; 0 when it shows no face"),
 });
 
 /**
- * Detail's band: the store's own close-up when it has one, else a region of a photo that shows a recognizable detail
- * (a jacket's collar and zipper), chosen by a vision model. Null when no photo has one sharp enough: never invented.
+ * Detail's band: a photo the store shot as a close-up (a collar and zipper, a texture), chosen by a vision model and
+ * shown nearly whole. Null when the store has none: never invented, and never a crop of a wider photo.
  */
 export async function findDetail(stored: Buffer[], band: Box, message: string) {
   // Transparent photos go on white, as the store shows them (a JPEG would turn them black).
@@ -93,10 +91,9 @@ export async function findDetail(stored: Buffer[], band: Box, message: string) {
           {
             type: "text",
             text: [
-              "Photos of one product from its store, with their sizes in pixels. Choose a close-up for an ad that shows one recognizable detail of how the product is made: for a jacket its collar and zipper, for a shoe its stitching or sole, for a bag its label or texture.",
+              "Photos of one product from its store, with their sizes in pixels. For an ad's close-up band, choose a photo that is itself a close-up of the product: a detail or texture shot where one part of how it's made fills the frame (a jacket's collar and zipper, a shoe's stitching or sole, the weave of a fabric).",
               `Prefer the detail that supports the ad's message: "${clean(message, 160)}".`,
-              `A photo that already is such a close-up is best. Otherwise give a region of a photo, at least ${MIN_DETAIL} pixels wide in that photo and about ${(band.width / band.height).toFixed(2)} times as wide as it is tall, where the detail fills most of it.`,
-              "Never a region that shows the whole product, any part of a person's face, or text added to the photo. If no photo has such a detail at that size, answer photo -1.",
+              "Never a photo that shows the whole product, a person wearing it from the waist up or more, or text added to the photo. If no photo is such a close-up, answer photo -1.",
             ].join(" "),
           },
           ...small.flatMap((data, i) => [{ type: "text" as const, text: `Photo ${i} (${sizes[i].width}×${sizes[i].height}):` }, { type: "file" as const, data, mediaType: "image/jpeg" }]),
@@ -108,10 +105,12 @@ export async function findDetail(stored: Buffer[], band: Box, message: string) {
   });
   const size = sizes[output.photo];
   if (!size?.width || !size.height) return null;
-  // Models put a chin in the crop anyway: it is cut from the part of the photo below the face.
+  // Models pick a whole product anyway: that is the Studio and Editorial shot, not a close-up.
+  if (await isWhole(photos[output.photo])) return null;
+  // The largest crop at the band's shape around the detail, from below any face (models put a chin in anyway).
   const below = Math.round(clamp(output.faceBottom, 0, 0.9) * size.height);
-  const r = { left: output.x * size.width, top: output.y * size.height - below, width: output.width * size.width, height: output.height * size.height };
-  const crop = detailCrop(r, { width: size.width, height: size.height - below }, band.width / band.height);
+  const [width, height] = [size.width, size.height - below];
+  const crop = detailCrop({ left: output.x * width - width / 2, top: output.y * size.height - below - height / 2, width, height }, { width, height }, band.width / band.height);
   if (crop.width < MIN_DETAIL) return null;
   return sharp(photos[output.photo]).extract({ ...crop, top: crop.top + below }).resize(band.width, band.height).png().toBuffer();
 }

@@ -73,7 +73,7 @@ async function Discover({ params }: { params: Promise<{ id: string }> }) {
 
   const brief = campaign.brief as unknown as Brief;
   const [{ data: candidates }, types] = await Promise.all([
-    supabase.from("products").select("id, title, price, compare_at_price, currency, hero, images").in("id", brief.candidates),
+    supabase.from("products").select("id, title, price, compare_at_price, currency, hero, images, url").in("id", brief.candidates),
     productTypes(supabase, brand.id),
   ]);
   const products = brief.candidates.flatMap((cid) => {

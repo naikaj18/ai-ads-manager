@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { parseStoreUrl } from "./url";
+import { parseStoreUrl, webLink } from "./url";
 
 describe("parseStoreUrl", () => {
   test.each([
@@ -17,5 +17,12 @@ describe("parseStoreUrl", () => {
 
   test("points marketplace links to the brand's own site", () => {
     expect(parseStoreUrl("https://www.amazon.com/dp/123")).toEqual({ error: expect.stringContaining("marketplace") });
+  });
+});
+
+describe("webLink", () => {
+  test("keeps a store's web address and drops anything a browser would run", () => {
+    expect(webLink("https://thursdayboots.com/products/flannel")).toBe("https://thursdayboots.com/products/flannel");
+    for (const u of ["javascript:alert(1)", "data:text/html,hi", "not a url", null]) expect(webLink(u)).toBeNull();
   });
 });

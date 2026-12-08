@@ -162,7 +162,7 @@ async function compose(l: Layers, feedback: string[], photos: string[]) {
   if (detail) return { background: await canvas(brand, f), prints: detail, ai: false, layers: on(brand) };
   // No close-up worth its band: the whole product again, standing on a band of the brand color with the copy on it. Never an invented detail.
   const spotlight: Layers = { ...l, composition: "spotlight", background: { ...l.background, card: "cutout" } };
-  return { background: await canvas(brand, frameOf(spotlight), mix(brand, "#ffffff", 0.78)), prints: await recut(), ai: false, layers: on(brand, spotlight), note: l.composition === "detail" ? "The store's photos have no close-up sharp enough for Detail, so this ad shows the whole product." : undefined };
+  return { background: await canvas(brand, frameOf(spotlight), mix(brand, "#ffffff", 0.78)), prints: await recut(), ai: false, layers: on(brand, spotlight), note: l.composition === "detail" ? "The store has no close-up photo of this product, so this ad shows the whole product instead." : undefined };
 }
 
 /** Layer 1 is painted, then every layer is drawn on top. */
@@ -229,8 +229,10 @@ export async function createAds(supabase: Db, campaignId: string) {
   if (c.status !== "brief") return;
   const kit = c.brands.kit as Partial<Kit>;
   const p = c.products;
+  const kept = p?.hero as Hero | null;
   const [hero, logo] = await Promise.all([
-    p ? ((p.hero as Hero | null) ?? findHero(supabase, p)) : null,
+    // A hero taken from the product page before its photos were kept is found again, which keeps them.
+    p ? (kept && (p.images as ProductImage[]).some((i) => i.src === kept.src) ? kept : findHero(supabase, p)) : null,
     ensureLogo(supabase, c.workspace_id, c.brand_id, kit.logo?.value),
   ]);
   const { angles, moment } = c.brief as unknown as Brief;
