@@ -1,5 +1,5 @@
 "use client";
-import { Check } from "lucide-react";
+import { ArrowUpRight, Check } from "lucide-react";
 import { useOptimistic, useState, useTransition } from "react";
 import { failure, lost } from "@/core/errors";
 import { priceTag } from "@/features/composer/layers";
@@ -10,6 +10,7 @@ export function ProductChooser({ campaignId, products, selected, recommended }: 
   const [current, setCurrent] = useOptimistic(selected);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const chosen = products.find((p) => p.id === current);
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
@@ -47,6 +48,11 @@ export function ProductChooser({ campaignId, products, selected, recommended }: 
           );
         })}
       </div>
+      {chosen?.url && (
+        <a href={chosen.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm text-subtle underline-offset-4 hover:text-ink hover:underline">
+          See {chosen.title} on {new URL(chosen.url).hostname.replace(/^www\./, "")} <ArrowUpRight className="size-4" aria-hidden />
+        </a>
+      )}
       {pending && <p className="text-sm text-subtle">Getting this product ready. A different kind of product gets its own three angles…</p>}
       {error && <p className="text-sm text-red-700">{error}</p>}
     </div>
