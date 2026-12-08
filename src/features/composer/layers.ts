@@ -218,6 +218,8 @@ export interface Copy {
   cta: string;
   scene: string;
   offer?: string;
+  /** Words the marketer typed in the brief: revisions keep them. */
+  locked?: Layers["locked"];
 }
 
 interface Price {
@@ -265,7 +267,7 @@ export function planLayers(
     copy: { headline: copy.headline, description: copy.description, cta: copy.cta, ...(copy.offer && { offer: copy.offer }) },
     price: product ? priceTag(product) : null,
     style: { heading: kit.fonts?.value?.heading ?? "Inter", body: kit.fonts?.value?.body ?? "Inter", cta, ctaText: readableOn(cta) },
-    locked: { headline: false, description: false, cta: false },
+    locked: copy.locked ?? { headline: false, description: false, cta: false },
   };
 }
 

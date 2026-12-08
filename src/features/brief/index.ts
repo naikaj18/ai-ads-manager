@@ -5,7 +5,7 @@ import type { Db } from "@/adapters/db/server";
 import type { Json } from "@/adapters/db/types";
 import { MODELS } from "@/adapters/llm";
 import type { Kit } from "@/core/kit";
-import { priceTag, tidyHeadline } from "@/features/composer/layers";
+import { priceTag, tidyHeadline, type Copy } from "@/features/composer/layers";
 import { findHero, type Hero } from "@/features/image/hero";
 
 export const Angle = z.object({
@@ -43,7 +43,7 @@ export interface Brief {
   candidates: string[];
   /** The agent's pick: the candidate with the cleanest ad photo. */
   recommended: string | null;
-  angles: Angle[];
+  angles: (Angle & Pick<Copy, "locked">)[];
   /** A seasonal campaign (Christmas): the angles are written for it, and the marketer's offer goes in a badge on each ad. */
   moment?: { name: string; date: string; offer: string | null };
 }

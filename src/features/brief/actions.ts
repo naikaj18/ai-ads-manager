@@ -83,6 +83,30 @@ export async function adjustDirection(campaignId: string, direction: string) {
   });
 }
 
+const AngleEdit = z.object({
+  headline: z.string().trim().min(2).max(60),
+  description: z.string().trim().max(90),
+  cta: z.string().trim().min(2).max(24),
+  scene: z.string().trim().min(3).max(600),
+});
+
+/** The marketer rewrites one angle before any ad is made. Words they changed are theirs: revisions keep them as typed. */
+export async function editAngle(campaignId: string, index: number, edit: z.infer<typeof AngleEdit>) {
+  return guard(async () => {
+    const { supabase, campaign } = await draft(campaignId);
+    const brief = campaign.brief as unknown as Brief;
+    const i = z.number().int().min(0).max(brief.angles.length - 1).parse(index);
+    const next = AngleEdit.parse(edit);
+    const a = brief.angles[i];
+    const locked = { headline: false, description: false, cta: false, ...a.locked };
+    for (const k of ["headline", "description", "cta"] as const) locked[k] ||= next[k] !== a[k];
+    const angles = brief.angles.map((x, j) => (j === i ? { ...a, ...next, locked } : x));
+    saved(await supabase.from("campaigns").update({ brief: { ...brief, angles } as unknown as NonNullable<Json> }).eq("id", campaign.id));
+    await track(supabase, "angle_edited", { campaignId, index: i });
+    refresh();
+  });
+}
+
 /**
  * The seasonal option: the brief is rewritten for the moment ahead (Christmas in December) with festive angles, punchlines
  * and scenes, and the marketer's offer, if any, goes in a badge on each ad. A new offer alone rewrites nothing; off brings

@@ -123,6 +123,12 @@ describe("planLayers", () => {
     expect(planLayers({}, copy, null, null, "plain", "interstitial", 0, "print").background).not.toHaveProperty("card");
   });
 
+  it("keeps the words the marketer typed in the brief locked, and none otherwise", () => {
+    const locked = { headline: true, description: false, cta: true };
+    expect(planLayers({}, { ...copy, locked }, product, null).locked).toEqual(locked);
+    expect(planLayers({}, copy, product, null).locked).toEqual({ headline: false, description: false, cta: false });
+  });
+
   it("gives a campaign's three brand-color ads different backdrops, and an AI scene none", () => {
     const made = [0, 1, 2].map((i) => planLayers({}, copy, product, null, "plain", "interstitial", i).background.backdrop);
     expect(made).toEqual(["studio", "aura", "bold"]);

@@ -2,6 +2,7 @@ import type { Kit } from "@/core/kit";
 import type { Moment } from "@/core/season";
 import { ReadAgain } from "@/features/research/read-again";
 import type { Brief } from ".";
+import { AngleCard } from "./angle-card";
 import { BrandCard } from "./brand-card";
 import { BriefActions } from "./brief-actions";
 import type { Candidate } from "./candidate";
@@ -61,15 +62,7 @@ export function BriefView({ brandId, storeUrl, campaignId, kit, brief, products,
         <p className="text-lg">Let&apos;s explore three different reasons customers might buy.</p>
         <ol className="grid gap-4 sm:grid-cols-3">
           {brief.angles.map((a, i) => (
-            <li key={a.name} className="flex flex-col gap-3 rounded-2xl border border-line bg-card p-5">
-              <span className="text-sm text-subtle">{String(i + 1).padStart(2, "0")}</span>
-              <div>
-                <h3 className="text-lg font-semibold">{a.name}</h3>
-                <p className="text-subtle">{a.tagline}</p>
-              </div>
-              <p className="whitespace-pre-line text-xl font-semibold leading-tight">“{a.headline}”</p>
-              <p className="mt-auto text-sm text-subtle">{a.hypothesis}</p>
-            </li>
+            <AngleCard key={i} campaignId={campaignId} i={i} angle={a} />
           ))}
         </ol>
       </section>
