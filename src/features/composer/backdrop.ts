@@ -62,9 +62,12 @@ export function backdropSvg(l: Layers) {
 </defs><rect width="100%" height="100%" fill="${mainOf(l)}"/><g filter="url(#b)">${shapes}</g>${vignette ? `<rect width="100%" height="100%" fill="url(#v)"/>` : ""}</svg>`;
 }
 
-/** On a brand backdrop the button keeps the brand's color unless it would vanish into it: then it turns black or white, its text the backdrop's color. */
+/**
+ * On a brand backdrop or a composition's canvas the button keeps the brand's color unless it would vanish into it: then
+ * it turns black or white, its text the canvas's color.
+ */
 export function buttonOn(l: Layers): Layers["style"] {
-  if (l.background.look === "scene" || !l.background.backdrop) return l.style;
-  const main = mainOf(l);
+  if (!l.composition && (l.background.look === "scene" || !l.background.backdrop)) return l.style;
+  const main = l.composition ? l.background.color : mainOf(l);
   return contrast(l.style.cta, main) >= MIN_BUTTON ? l.style : { ...l.style, cta: readableOn(main), ctaText: main };
 }

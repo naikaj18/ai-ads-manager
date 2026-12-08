@@ -105,3 +105,20 @@ describe("cutout shadow", () => {
     expect(height).toBeLessThanOrEqual(82);
   });
 });
+
+describe("cutout of a light grey product", () => {
+  it("keeps grey the product surrounds (a fleece's lit side), where a drop shadow would never be", async () => {
+    // A dark body and arm, and between them a light grey panel that reaches the white background through a gap in the arm.
+    const W = 100;
+    const data = Buffer.alloc(W * W * 3, 255);
+    const paint = (x0: number, x1: number, y0: number, y1: number, v: number) => {
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) data.fill(v, (y * W + x) * 3, (y * W + x) * 3 + 3);
+    };
+    paint(20, 80, 20, 80, 50);
+    paint(60, 76, 30, 70, 200);
+    paint(76, 80, 45, 55, 200);
+    const { data: out, info } = await sharp(await cutout(await sharp(data, { raw: { width: W, height: W, channels: 3 } }).png().toBuffer())).raw().toBuffer({ resolveWithObject: true });
+    // Trimmed to the product (1px of feathered edge around it): the middle of the grey panel is still opaque.
+    expect(out[(31 * info.width + 49) * 4 + 3]).toBe(255);
+  });
+});

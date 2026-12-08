@@ -60,12 +60,14 @@ async function lums(img: Buffer, box: Box) {
   return out;
 }
 
-/** Layer 2, calculated: a tight contact shadow plus a soft ambient one for a cut-out; a soft drop shadow for a card. */
+/** Layer 2, calculated: a tight contact shadow plus a soft ambient one for a cut-out (only a faint one under a floating cut-out); a soft drop shadow for a card. */
 function shadow(kind: "cutout" | "card", b: Box, f: Frame) {
   const cx = b.left + b.width / 2;
   const base = b.top + b.height;
   const shapes =
-    kind === "cutout"
+    kind === "cutout" && f.float
+      ? `<ellipse cx="${cx}" cy="${base + b.height * 0.05}" rx="${b.width * 0.46}" ry="${b.height * 0.04}" opacity="0.2" filter="url(#soft)"/>`
+      : kind === "cutout"
       ? `<ellipse cx="${cx}" cy="${base - 4}" rx="${b.width * 0.62}" ry="${b.height * 0.07}" opacity="0.32" filter="url(#soft)"/>
          <ellipse cx="${cx}" cy="${base - 2}" rx="${b.width * 0.44}" ry="${b.height * 0.022}" opacity="0.6" filter="url(#tight)"/>`
       : `<rect x="${b.left + 10}" y="${b.top + 28}" width="${b.width - 20}" height="${b.height}" rx="36" opacity="0.35" filter="url(#soft)"/>`;

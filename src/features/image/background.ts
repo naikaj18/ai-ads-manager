@@ -1,6 +1,6 @@
 import "server-only";
 import { generateText } from "ai";
-import sharp from "sharp";
+import sharp, { type Sharp } from "sharp";
 import { MODELS } from "@/adapters/llm";
 import { backdropSvg } from "@/features/composer/backdrop";
 import { frameOf, type Box, type Frame, type Layers } from "@/features/composer/layers";
@@ -110,15 +110,28 @@ export async function paintAround(product: Buffer, box: Box, prompt: string, f: 
   });
 }
 
-/** The no-AI background: the brand's backdrop, with a fine grain so its soft gradients never band. */
-export async function plainBackground(l: Layers) {
-  const f = frameOf(l);
-  const grain = await sharp({ create: { width: f.w, height: f.h, channels: 3, background: "#808080", noise: { type: "gaussian", mean: 128, sigma: 4 } } })
-    .greyscale()
+/** A fine grain over a flat or soft backdrop, so it never bands and reads as paper. */
+const grained = async (base: Sharp, f: Frame) =>
+  base
+    .composite([
+      {
+        input: await sharp({ create: { width: f.w, height: f.h, channels: 3, background: "#808080", noise: { type: "gaussian", mean: 128, sigma: 4 } } }).greyscale().png().toBuffer(),
+        blend: "soft-light",
+      },
+    ])
     .png()
     .toBuffer();
-  return sharp(Buffer.from(backdropSvg(l)))
-    .composite([{ input: grain, blend: "soft-light" }])
-    .png()
-    .toBuffer();
-}
+
+/** The no-AI background: the brand's backdrop. */
+export const plainBackground = (l: Layers) => grained(sharp(Buffer.from(backdropSvg(l))), frameOf(l));
+
+/** A composition's solid canvas; with upper, that color down to where the product stands. */
+export const canvas = (color: string, f: Frame, upper?: string) =>
+  grained(
+    sharp(
+      Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${f.w}" height="${f.h}"><rect width="100%" height="100%" fill="${color}"/>${upper ? `<rect width="100%" height="${f.product.base}" fill="${upper}"/>` : ""}</svg>`,
+      ),
+    ),
+    f,
+  );

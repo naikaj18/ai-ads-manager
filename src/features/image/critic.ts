@@ -11,7 +11,8 @@ export const Critique = z.object({
   score: z.number().int().min(1).max(5).describe("1 = unusable, 5 = ready to run."),
 });
 
-const small = (png: Buffer) => sharp(png).resize({ width: 540 }).jpeg({ quality: 80 }).toBuffer();
+// A transparent store photo would turn black in a JPEG: it goes on white, as the store shows it.
+const small = (png: Buffer) => sharp(png).flatten({ background: "#ffffff" }).resize({ width: 540 }).jpeg({ quality: 80 }).toBuffer();
 
 /** Advisory only: a second opinion logged next to the ad. The product pixels are already restored by code. */
 export async function critique(ad: Buffer, reference: Buffer | null, design: string | null = null) {

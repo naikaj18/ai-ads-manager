@@ -62,6 +62,23 @@ const isHole = (data: Buffer, i: number) => isBg(data, i, 245) && Math.max(data[
 /** Smaller enclosed white areas are part of the product (a logo, a highlight). */
 const MIN_HOLE = 0.005;
 
+/** Grey a drop shadow can't be: more than this share of the photo, taken from inside the product's outline, was product. */
+const MAX_ENCLOSED = 0.005;
+
+/** Grey (not white) pixels the fill took that have product on both sides of their row and of their column. */
+function enclosed(data: Buffer, w: number, h: number, seen: Uint8Array, cut: number[]) {
+  const [left, right, top, bottom] = [new Int32Array(h).fill(w), new Int32Array(h).fill(-1), new Int32Array(w).fill(h), new Int32Array(w).fill(-1)];
+  for (let i = 0; i < w * h; i++)
+    if (!seen[i]) {
+      const [x, y] = [i % w, Math.floor(i / w)];
+      [left[y], right[y], top[x], bottom[x]] = [Math.min(left[y], x), Math.max(right[y], x), Math.min(top[x], y), Math.max(bottom[x], y)];
+    }
+  return cut.filter((i) => {
+    const [x, y] = [i % w, Math.floor(i / w)];
+    return !isBg(data, i, 220) && x > left[y] && x < right[y] && y > top[x] && y < bottom[x];
+  }).length;
+}
+
 /**
  * Flood-fill background from the borders to transparent: a deterministic cut-out, so the product's own pixels are untouched.
  * The photo's own grey drop shadow goes too (we draw our own), and so do large enclosed areas of pure background.
@@ -70,13 +87,18 @@ const MIN_HOLE = 0.005;
 export async function cutout(buf: Buffer) {
   const { data, info } = await rgba(buf);
   const { width: w, height: h } = info;
-  const seen = new Uint8Array(w * h);
   const border: number[] = [];
   for (let x = 0; x < w; x++) border.push(x, (h - 1) * w + x);
   for (let y = 0; y < h; y++) border.push(y * w, y * w + w - 1);
   // An already cut-out PNG keeps exactly its own transparency: filling on into white would eat a white sole or label.
   const clear = data[3] < 16;
-  const cut = grow(w, h, border, (i) => (clear ? data[i * 4 + 3] < 16 : isBg(data, i, 220) || isShadow(data, i)), seen);
+  const fill = (shadows: boolean) => {
+    const seen = new Uint8Array(w * h);
+    return { seen, cut: grow(w, h, [...border], (i) => (clear ? data[i * 4 + 3] < 16 : isBg(data, i, 220) || (shadows && isShadow(data, i))), seen) };
+  };
+  let { seen, cut } = fill(true);
+  // A drop shadow lies beside or under the product. Grey taken from inside its outline was product (a light grey fleece's lit side): white only, then.
+  if (enclosed(data, w, h, seen, cut) > MAX_ENCLOSED * w * h) ({ seen, cut } = fill(false));
   for (let s = 0; s < w * h && !clear; s++) {
     if (seen[s] || !isHole(data, s)) continue;
     const hole = grow(w, h, [s], (i) => isHole(data, i), seen);

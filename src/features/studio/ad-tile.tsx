@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { failure, lost } from "@/core/errors";
 import { FRAMES } from "@/features/composer/layers";
 import { retryAd, setApproved } from "./actions";
-import { busy, shown, type AdView } from "./types";
+import { busy, nameOf, shown, type AdView } from "./types";
 
 /** One ad in the gallery: the image is the exact PNG that downloads. */
 export function AdTile({ ad, index, href }: { ad: AdView; index: number; href: string }) {
@@ -37,9 +37,9 @@ export function AdTile({ ad, index, href }: { ad: AdView; index: number; href: s
       </Link>
       <div>
         <p className="text-sm">
-          <span className="text-subtle">{String(index + 1).padStart(2, "0")}</span> <span className="font-medium">{ad.angle.name}</span>
+          <span className="text-subtle">{String(index + 1).padStart(2, "0")}</span> <span className="font-medium">{nameOf(ad).label}</span>
         </p>
-        <p className="text-sm text-subtle">{ad.angle.tagline}</p>
+        <p className="text-sm text-subtle">{nameOf(ad).hint}</p>
       </div>
       <p className="flex items-center gap-2 text-xs text-subtle">
         <span className={`size-2 rounded-full ${v?.approved ? "bg-ok" : working ? "animate-pulse bg-signal" : "bg-subtle"}`} />

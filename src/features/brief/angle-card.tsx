@@ -7,8 +7,8 @@ import { editAngle } from "./actions";
 
 const field = "w-full rounded-lg border border-line bg-paper px-3 py-2 outline-none focus:border-ink";
 
-/** One of the agent's three angles. The marketer can rewrite its ad's words and setting before anything is made. */
-export function AngleCard({ campaignId, i, angle: a }: { campaignId: string; i: number; angle: Brief["angles"][number] }) {
+/** The campaign's message. The marketer can rewrite its words before anything is made. */
+export function AngleCard({ campaignId, angle: a }: { campaignId: string; angle: Brief["angles"][number] }) {
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -16,16 +16,15 @@ export function AngleCard({ campaignId, i, angle: a }: { campaignId: string; i: 
   const submit = (form: FormData) => {
     const s = (k: string) => String(form.get(k) ?? "");
     start(async () => {
-      const error = failure(await editAngle(campaignId, i, { headline: s("headline"), description: s("description"), cta: s("cta"), scene: s("scene") }).catch(lost));
+      const error = failure(await editAngle(campaignId, 0, { headline: s("headline"), description: s("description"), cta: s("cta") }).catch(lost));
       setError(error && `Couldn't save: ${error}`);
       if (!error) setEditing(false);
     });
   };
 
   return (
-    <li className="flex flex-col gap-3 rounded-2xl border border-line bg-card p-5">
-      <div className="flex items-center justify-between">
-        <span className="text-sm text-subtle">{String(i + 1).padStart(2, "0")}</span>
+    <div className="flex max-w-2xl flex-col gap-3 rounded-2xl border border-line bg-card p-5">
+      <div className="flex items-center justify-end">
         {!editing && (
           <button onClick={() => setEditing(true)} className="flex items-center gap-1 text-sm text-subtle hover:text-ink">
             Edit <Pencil className="size-3.5" aria-hidden />
@@ -50,10 +49,6 @@ export function AngleCard({ campaignId, i, angle: a }: { campaignId: string; i: 
             Button
             <input name="cta" defaultValue={a.cta} required minLength={2} maxLength={24} className={field} />
           </label>
-          <label className="block space-y-1">
-            Setting <span className="text-subtle">(for an AI scene)</span>
-            <textarea name="scene" rows={4} defaultValue={a.scene} required minLength={3} maxLength={600} className={field} />
-          </label>
           {error && <p className="text-red-700">{error}</p>}
           <div className="flex gap-2">
             <button disabled={pending} className="rounded-full bg-ink px-4 py-2 text-paper hover:bg-black disabled:opacity-60">
@@ -73,6 +68,6 @@ export function AngleCard({ campaignId, i, angle: a }: { campaignId: string; i: 
           <p className="mt-auto text-sm text-subtle">{a.hypothesis}</p>
         </>
       )}
-    </li>
+    </div>
   );
 }

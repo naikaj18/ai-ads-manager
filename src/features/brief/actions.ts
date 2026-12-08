@@ -7,7 +7,6 @@ import { db, saved } from "@/adapters/db/server";
 import { guard } from "@/adapters/guard";
 import type { Json } from "@/adapters/db/types";
 import { upcomingMoment } from "@/core/season";
-import type { Card, Format, Look } from "@/features/composer/layers";
 import { findHero } from "@/features/image/hero";
 import { editKit } from "@/features/research/kit-edit";
 import { createAds } from "@/features/studio/generate";
@@ -32,7 +31,7 @@ const PRODUCT = "id, workspace_id, title, product_type, price, compare_at_price,
 
 /**
  * Any product of the brand can lead. One without an ad photo yet gets it now, and one of another product type than
- * the current hero gets three angles written for it.
+ * the current hero gets a message written for it.
  */
 export async function chooseProduct(campaignId: string, productId: string) {
   return guard(async () => {
@@ -87,7 +86,6 @@ const AngleEdit = z.object({
   headline: z.string().trim().min(2).max(60),
   description: z.string().trim().max(90),
   cta: z.string().trim().min(2).max(24),
-  scene: z.string().trim().min(3).max(600),
 });
 
 /** The marketer rewrites one angle before any ad is made. Words they changed are theirs: revisions keep them as typed. */
@@ -134,17 +132,11 @@ export async function setSeason(campaignId: string, on: boolean, offer: string) 
 }
 
 /** The approval checkpoint: only this starts image generation. */
-export async function approveBrief(campaignId: string, look: Look, format: Format, card: Card) {
+export async function approveBrief(campaignId: string) {
   return guard(async () => {
     const { supabase, campaign } = await draft(campaignId);
-    await createAds(
-      supabase,
-      campaign.id,
-      z.enum(["scene", "plain"]).parse(look),
-      z.enum(["interstitial", "story", "feed", "landscape"]).parse(format),
-      z.enum(["cutout", "print", "tilted", "fan"]).parse(card),
-    );
-    await track(supabase, "brief_approved", { campaignId, look, format, card });
+    await createAds(supabase, campaign.id);
+    await track(supabase, "brief_approved", { campaignId });
     redirect(`/studio/${campaign.id}`);
   });
 }

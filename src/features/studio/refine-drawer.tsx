@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { BACKDROPS, CARDS, FRAMES, LOOKS, type Backdrop, type Card, type Format, type Look } from "@/features/composer/layers";
 import { refineAd, setApproved } from "./actions";
 import { LayoutEditor } from "./layout-editor";
-import { busy, type AdView, type VersionView } from "./types";
+import { busy, nameOf, type AdView, type VersionView } from "./types";
 
 const CHIPS = ["More premium", "Larger product", "More minimal", "Bolder colors"];
 
@@ -63,9 +63,11 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
     // Versions made before backdrops and prints show the first of each.
     const backdrop = text("backdrop") as Backdrop;
     const card = text("card") as Card;
-    const rebackdrop = look === "plain" && backdrop !== (latest.backdrop ?? "studio");
-    const recard = latest.hasProduct && card !== (latest.card ?? "cutout");
-    const reformat = format !== latest.format;
+    // A composition fixes its background, product and format: those pickers aren't shown.
+    const fixed = !!latest.composition;
+    const rebackdrop = !fixed && look === "plain" && backdrop !== (latest.backdrop ?? "studio");
+    const recard = !fixed && latest.hasProduct && card !== (latest.card ?? "cutout");
+    const reformat = !fixed && format !== latest.format;
     const offer = text("offer");
     const reoffered = offer !== (latest.copy.offer ?? "");
     if (!feedback && !Object.keys(changed).length && !repriced && !relook && !rebackdrop && !recard && !reformat && !reoffered)
@@ -87,7 +89,7 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
           <button onClick={() => router.replace(close, { scroll: false })} className="text-sm text-subtle hover:text-ink">
             ← Back to campaign
           </button>
-          <DialogTitle className="text-base font-medium">{ad.angle.name}</DialogTitle>
+          <DialogTitle className="text-base font-medium">{nameOf(ad).label}</DialogTitle>
           <span className="w-28" />
         </div>
         <DialogDescription className="sr-only">Refine this ad, compare versions and approve one.</DialogDescription>
@@ -199,26 +201,30 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
               Offer <span className="text-subtle">(optional, shown in a badge)</span>
               <input name="offer" defaultValue={latest?.copy.offer ?? ""} disabled={working} maxLength={32} placeholder="e.g. 20% off with code JOY20" className={field} />
             </label>
-            <div className="space-y-1 text-sm">
-              Background
-              <OptionPicker label="Background" options={LOOKS} name="look" defaultValue={latest?.look ?? "scene"} onChange={setLook} disabled={working} />
-            </div>
-            {latest?.hasProduct && (
+            {!latest?.composition && (
+              <div className="space-y-1 text-sm">
+                Background
+                <OptionPicker label="Background" options={LOOKS} name="look" defaultValue={latest?.look ?? "scene"} onChange={setLook} disabled={working} />
+              </div>
+            )}
+            {latest?.hasProduct && !latest.composition && (
               <div className="space-y-1 text-sm">
                 Product
                 <OptionPicker label="Product" options={CARDS} name="card" defaultValue={latest.card ?? "cutout"} disabled={working} />
               </div>
             )}
-            {look === "plain" && (
+            {look === "plain" && !latest?.composition && (
               <div className="space-y-1 text-sm">
                 Backdrop
                 <OptionPicker label="Backdrop" options={BACKDROPS} name="backdrop" defaultValue={latest?.backdrop ?? "studio"} disabled={working} />
               </div>
             )}
-            <div className="space-y-1 text-sm">
-              Format
-              <OptionPicker label="Format" options={FRAMES} name="format" defaultValue={latest?.format ?? "interstitial"} disabled={working} />
-            </div>
+            {!latest?.composition && (
+              <div className="space-y-1 text-sm">
+                Format
+                <OptionPicker label="Format" options={FRAMES} name="format" defaultValue={latest?.format ?? "interstitial"} disabled={working} />
+              </div>
+            )}
             <label className="block space-y-1 text-sm">
               Additional feedback
               <textarea name="feedback" rows={3} disabled={working} placeholder="e.g. make the background more premium with softer lighting" className={field} />

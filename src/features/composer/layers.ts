@@ -42,6 +42,14 @@ export interface Frame {
   cta: { top: number; h: number; font: number; row: boolean };
   /** Bands the app's own UI covers, kept clear. */
   safe?: { top: number; bottom: number };
+  /** A composition's alignment: copy and button centered, or both on the left margin. Missing: copy left, button centered. */
+  align?: "center" | "start";
+  /** Where a composition's prepared photo goes (Detail's band, Editorial's frame): it is cut to fill this box exactly. */
+  photo?: Box;
+  /** A composition's copy is centered in this span of rows, between its photo or product and the logo or button row. */
+  copyArea?: [number, number];
+  /** Studio: the product floats centered between the copy and the button row, a soft shadow beneath it, instead of standing on the base. */
+  float?: boolean;
 }
 
 const INTERSTITIAL: Frame = {
@@ -114,7 +122,34 @@ export const FRAMES: Record<Format, Frame> = {
   },
 };
 
-export const frameOf = (l: Pick<Layers, "format">) => FRAMES[l.format ?? "interstitial"];
+/**
+ * The first batch: one message shown three ways, 9:16. Studio: the whole product on a light canvas, copy centered above.
+ * Detail: a close-up of the store's photo in a full-width band on a brand-color field. Editorial: the intact store photo
+ * framed on a warm neutral, everything on one left edge. Spotlight: Detail without a usable close-up, the whole product
+ * larger with the copy below it.
+ */
+export type Composition = "studio" | "detail" | "editorial" | "spotlight";
+export const COMPOSITIONS: Record<Composition, { label: string; hint: string }> = {
+  studio: { label: "Studio", hint: "The whole product on a studio canvas" },
+  detail: { label: "Detail", hint: "A close look at how it's made" },
+  editorial: { label: "Editorial", hint: "The store's photo, framed" },
+  spotlight: { label: "Spotlight", hint: "The whole product, up close" },
+};
+export const COMPOSITION_ORDER: Composition[] = ["studio", "detail", "editorial"];
+
+/** Price and button side by side near the bottom. */
+const ROW = { ...INTERSTITIAL.cta, top: 1732, row: true };
+/** Copy below a photo or product keeps to a smaller headline, so it never reaches the button row. */
+const BELOW = { sizes: [112, 98, 86, 76], maxHeadline: 230 };
+const COMPOSED: Record<Composition, Partial<Frame>> = {
+  studio: { align: "center", float: true, cta: ROW, product: { cx: 540, base: 1676, maxW: 936, top: null } },
+  detail: { ...BELOW, align: "start", cta: ROW, photo: { left: 0, top: 740, width: 1080, height: 920 }, copyArea: [168, 700] },
+  editorial: { ...BELOW, align: "start", cta: ROW, photo: { left: 72, top: 176, width: 936, height: 940 }, copyArea: [1156, 1692] },
+  spotlight: { ...BELOW, align: "start", cta: ROW, product: { cx: 540, base: 1176, maxW: 936, top: 176 }, copyArea: [1216, 1692] },
+};
+
+/** A composition is drawn in its own 9:16 layout; any other ad in its format's. */
+export const frameOf = (l: Pick<Layers, "format" | "composition">): Frame => (l.composition ? { ...INTERSTITIAL, ...COMPOSED[l.composition] } : FRAMES[l.format ?? "interstitial"]);
 
 /** How layer 1 is made: painted by AI, or drawn from the brand's colors. Versions made before also have "photo": the store's photo as the backdrop. */
 export type Look = "scene" | "plain";
@@ -173,6 +208,8 @@ export interface Spot {
 export interface Layers {
   /** The interstitial when missing. */
   format?: Format;
+  /** One of the first batch's compositions; missing on ads made before them, which keep their look and product style. */
+  composition?: Composition;
   /**
    * 1. The look the marketer chose (an AI scene when missing). A scene's prompt is kept so feedback can revise it.
    * Grounded: painted around the product, so the scene carries its shadow and light, and the product must stay in
@@ -288,8 +325,9 @@ export function fitsScene(l: Layers, painted: Layers) {
 /** The copy block as drawn: where the marketer placed it, or where the format puts it. */
 export function copyBlock(l: Layers) {
   const f = frameOf(l);
-  const s = l.place?.copy ?? { x: f.margin, y: f.textTop, scale: 1 };
-  return { ...s, width: f.textW * s.scale, bottom: s.y + (textBottom(l.copy, f) - f.textTop) * s.scale };
+  const height = textBottom(l.copy, f) - f.textTop;
+  const s = l.place?.copy ?? { x: f.margin, y: f.copyArea ? Math.round((f.copyArea[0] + f.copyArea[1] - height) / 2) : f.textTop, scale: 1 };
+  return { ...s, width: f.textW * s.scale, bottom: s.y + height * s.scale };
 }
 
 /** Wrapped headline lines at a size (bold sans ≈ 0.55em per character). */
@@ -318,6 +356,7 @@ export const printed = (l: Layers) => !!l.product && !!l.background.card && l.ba
 /** The scene's blur: the marketer's, otherwise the default for how the product sits in it. A brand color or a brand ad stays sharp. */
 export function blurOf(l: Layers) {
   if (l.background.blur !== undefined) return l.background.blur;
+  if (l.composition) return 0;
   if (l.background.look === "photo") return l.product?.kind === "cutout" || l.background.card ? 0 : CARD_BLUR;
   if (l.background.look === "plain" || !l.product) return 0;
   return l.product.kind === "card" || printed(l) ? CARD_BLUR : l.product.bleed ? PORTRAIT_BLUR : SCENE_BLUR;
@@ -335,7 +374,9 @@ export function focusOf(l: Layers, box: Box) {
  */
 export function productBox(p: NonNullable<Layers["product"]>, size: { width: number; height: number }, copy: Layers["copy"], f: Frame = INTERSTITIAL) {
   const card = p.kind === "card";
-  const base = p.bleed && !card ? f.h : f.product.base - (card ? 20 : 0);
+  if (card && f.photo) return f.photo;
+  // A model cut off at the thighs runs off the bottom, except where the copy sits below the product (Spotlight): there it stands behind the copy's band.
+  const base = p.bleed && !card && f.align !== "start" ? f.h : f.product.base - (card ? 20 : 0);
   const room = base - (f.product.top ?? textBottom(copy, f) + TEXT_GAP);
   // Beside the copy, it never reaches into the copy's column.
   const left = f.layout === "side" ? f.margin + f.textW + TEXT_GAP : 0;
@@ -343,5 +384,6 @@ export function productBox(p: NonNullable<Layers["product"]>, size: { width: num
   const k = Math.min((room * Math.min(p.scale, 1)) / size.height, widest / size.width);
   const width = Math.round(size.width * k);
   const height = Math.round(size.height * k);
-  return { left: Math.round(f.product.cx - width / 2), top: base - height, width, height };
+  const lift = f.float && base < f.h ? Math.round((room - height) / 2) : 0;
+  return { left: Math.round(f.product.cx - width / 2), top: base - height - lift, width, height };
 }

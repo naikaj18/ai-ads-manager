@@ -30,6 +30,12 @@ describe("buttonOn", () => {
     expect(buttonOn(on("bold"))).toMatchObject({ cta: "#ffffff", ctaText: "#2374AB" });
   });
 
+  it("checks a composition's button against its own canvas, even on an AI backdrop", () => {
+    const studio = { ...on("studio"), composition: "studio" as const };
+    expect(buttonOn({ ...studio, background: { ...studio.background, look: "scene", color: "#f3eee6" } }).cta).toBe("#2374AB");
+    expect(buttonOn({ ...studio, composition: "detail", background: { ...studio.background, color: "#2374AB" } })).toMatchObject({ cta: "#ffffff", ctaText: "#2374AB" });
+  });
+
   it("leaves AI scenes and versions made before backdrops alone", () => {
     const bold = on("bold");
     expect(buttonOn({ ...bold, background: { ...bold.background, look: "scene" } }).cta).toBe("#2374AB");

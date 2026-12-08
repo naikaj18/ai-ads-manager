@@ -14,7 +14,7 @@ import type { Layers } from "@/features/composer/layers";
 import type { Hero } from "@/features/image/hero";
 import { AdTile } from "@/features/studio/ad-tile";
 import { RefineDrawer } from "@/features/studio/refine-drawer";
-import { busy, shown, type AdView } from "@/features/studio/types";
+import { busy, nameOf, shown, type AdView } from "@/features/studio/types";
 import { AppHeader } from "../../app-header";
 
 // A revision started from here (feedback or the agent) keeps painting after the response (after()).
@@ -66,6 +66,7 @@ async function Studio({ params, searchParams }: PageProps<"/studio/[id]">) {
           look: l.background.look === "photo" ? "plain" : (l.background.look ?? "scene"),
           backdrop: l.background.backdrop,
           card: l.background.card ?? (l.background.look === "photo" ? "print" : undefined),
+          composition: l.composition,
           hasProduct: !!l.product,
           format: l.format ?? "interstitial",
           issues: ((v.critic as { sceneIssues?: string[] } | null)?.sceneIssues ?? []).slice(0, 3),
@@ -80,12 +81,14 @@ async function Studio({ params, searchParams }: PageProps<"/studio/[id]">) {
   const approved = ads.filter((a) => shown(a)?.approved);
   const working = ads.some(busy);
   const firstDone = ads.every((a) => a.versions.some((v) => v.status !== "queued" && v.status !== "generating"));
+  const composed = ads.some((a) => a.versions.some((v) => v.composition));
+  const names = ads.map((a) => nameOf(a).label.toLowerCase()).join(", ");
   const intro =
     approved.length === ads.length && ads.length
       ? "All three are approved. Download them, or let's promote another product."
       : firstDone
-        ? `Your campaign is ready. I explored three angles: ${ads.map((a) => a.angle.name.toLowerCase()).join(", ")}. I'd start with the ${ads[0]?.angle.name.toLowerCase()} ad.`
-        : `I'm creating three distinct ads for ${product}, one for each reason to buy. Each appears as soon as it's done, in about 30 seconds.`;
+        ? `Your campaign is ready. ${composed ? "One message, three compositions" : "I explored three angles"}: ${names}. I'd start with the ${names.split(", ")[0]} ad.`
+        : `I'm creating three distinct ads for ${product}, ${composed ? "one message as a studio shot, a close-up detail and an editorial frame" : "one for each reason to buy"}. Each appears as soon as it's done, in about 30 seconds.`;
   const listed = filter === "approved" ? ads.filter((a) => shown(a)?.approved) : ads;
   const openAd = typeof open === "string" ? ads.find((a) => a.id === open) : undefined;
   const base = `/studio/${id}${filter === "approved" ? "?filter=approved" : ""}`;
@@ -106,7 +109,7 @@ async function Studio({ params, searchParams }: PageProps<"/studio/[id]">) {
               <div className="flex flex-wrap gap-2">
                 {approved.map((a) => (
                   <a key={a.id} href={shown(a)!.downloadUrl ?? undefined} className="rounded-full border border-paper/30 px-4 py-2 text-sm hover:border-paper">
-                    ↓ {a.angle.name}
+                    ↓ {nameOf(a).label}
                   </a>
                 ))}
                 <NewBriefButton brandId={c.brand_id} label="Promote another product" quiet />
@@ -116,7 +119,7 @@ async function Studio({ params, searchParams }: PageProps<"/studio/[id]">) {
           <header className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <p className="text-xs font-medium uppercase tracking-[0.2em] text-subtle">{product}</p>
-              <h1 className="display mt-2 text-5xl">Three reasons to buy.</h1>
+              <h1 className="display mt-2 text-5xl">{composed ? "One message, three ways." : "Three reasons to buy."}</h1>
               <p className="mt-1 text-sm text-subtle">
                 {working ? `Creating your campaign · ${ads.filter((a) => shown(a)).length} of ${ads.length} complete` : "Ready for review"}
               </p>

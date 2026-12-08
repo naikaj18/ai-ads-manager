@@ -55,16 +55,13 @@ export function BriefView({ brandId, storeUrl, campaignId, kit, brief, products,
       <section className="space-y-4">
         <div className="flex items-baseline justify-between">
           <h2 className="text-sm font-medium">
-            <span className="text-subtle">02 /</span> My creative recommendation
+            <span className="text-subtle">02 /</span> Campaign message
           </h2>
           <span className="badge">Agent recommendation</span>
         </div>
-        <p className="text-lg">Let&apos;s explore three different reasons customers might buy.</p>
-        <ol className="grid gap-4 sm:grid-cols-3">
-          {brief.angles.map((a, i) => (
-            <AngleCard key={i} campaignId={campaignId} i={i} angle={a} />
-          ))}
-        </ol>
+        <p className="text-lg">One message, shown three ways: Studio, Detail and Editorial.</p>
+        {/* Briefs written before one message per campaign had three angles: the first leads. */}
+        <AngleCard campaignId={campaignId} angle={brief.angles[0]} />
       </section>
       <BriefActions campaignId={campaignId} />
     </div>
