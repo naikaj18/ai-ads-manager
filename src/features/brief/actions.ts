@@ -7,7 +7,7 @@ import { db, saved } from "@/adapters/db/server";
 import { guard } from "@/adapters/guard";
 import type { Json } from "@/adapters/db/types";
 import { upcomingMoment } from "@/core/season";
-import type { Format, Look } from "@/features/composer/layers";
+import type { Card, Format, Look } from "@/features/composer/layers";
 import { findHero } from "@/features/image/hero";
 import { editKit } from "@/features/research/kit-edit";
 import { createAds } from "@/features/studio/generate";
@@ -110,11 +110,17 @@ export async function setSeason(campaignId: string, on: boolean, offer: string) 
 }
 
 /** The approval checkpoint: only this starts image generation. */
-export async function approveBrief(campaignId: string, look: Look, format: Format) {
+export async function approveBrief(campaignId: string, look: Look, format: Format, card: Card) {
   return guard(async () => {
     const { supabase, campaign } = await draft(campaignId);
-    await createAds(supabase, campaign.id, z.enum(["scene", "plain", "photo"]).parse(look), z.enum(["interstitial", "story", "feed", "landscape"]).parse(format));
-    await track(supabase, "brief_approved", { campaignId, look, format });
+    await createAds(
+      supabase,
+      campaign.id,
+      z.enum(["scene", "plain"]).parse(look),
+      z.enum(["interstitial", "story", "feed", "landscape"]).parse(format),
+      z.enum(["cutout", "print", "tilted", "fan"]).parse(card),
+    );
+    await track(supabase, "brief_approved", { campaignId, look, format, card });
     redirect(`/studio/${campaign.id}`);
   });
 }

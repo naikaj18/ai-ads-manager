@@ -11,7 +11,7 @@ import { explain } from "@/core/errors";
 import type { Kit } from "@/core/kit";
 import type { Angle, Brief } from "@/features/brief";
 import { same } from "@/core/same";
-import { BACKDROPS, blurOf, CARDS, fitsScene, FRAMES, frameOf, LOOKS, paletteOf, planLayers, productBox, type Backdrop, type Card, type Format, type Layers, type Look } from "@/features/composer/layers";
+import { BACKDROPS, blurOf, CARDS, fitsScene, FRAMES, frameOf, LOOKS, paletteOf, planLayers, printed, productBox, type Backdrop, type Card, type Format, type Layers, type Look } from "@/features/composer/layers";
 import { render } from "@/features/composer/render";
 import { aroundPrompt, backgroundPrompt, paintAround, paintBackground, plainBackground } from "@/features/image/background";
 import { critique } from "@/features/image/critic";
@@ -45,7 +45,7 @@ async function feedbackFor(supabase: Db, adId: string) {
 /** Draws one version from its layers and stores the PNG. */
 async function draw(supabase: Db, l: Layers, background: Buffer, path?: string) {
   const [product, logo] = await Promise.all([
-    l.product ? get(supabase, l.product.path) : null,
+    l.product ? get(supabase, l.background.prints ?? l.product.path) : null,
     l.logo.path ? get(supabase, l.logo.path).catch(() => null) : null,
   ]);
   const out = await render(l, { background, product, logo });
@@ -73,14 +73,14 @@ async function settle(supabase: Db, campaignId: string) {
 }
 
 /**
- * Layer 1, by the chosen look. The store photo as it is, or the store's photos (hero first) as prints. An AI scene: a
- * cut-out product gets it painted around it at its final place, so surface, shadow and light are made for it; a card
- * or a brand ad gets one painted from the brief. The brand backdrop when chosen; the studio one when the models fail.
+ * Layer 1, by the chosen look, and the store's photos (hero first) as prints when chosen. An AI scene: a cut-out
+ * product gets it painted around it at its final place, so surface, shadow and light are made for it; prints, a card
+ * or a brand ad get one painted from the brief. The brand backdrop when chosen; the studio one when the models fail.
  */
 async function paintScene(supabase: Db, chosen: Layers, feedback: string[], photos: string[]) {
-  // A brand ad has no store photo: it gets a scene.
-  const look = chosen.background.look === "photo" && !photos.length ? "scene" : (chosen.background.look ?? "scene");
-  const l = { ...chosen, background: { ...chosen.background, look } };
+  // A store-photo version (made before prints) is remade as its prints on the brand backdrop.
+  const l: Layers = chosen.background.look === "photo" ? { ...chosen, background: { ...chosen.background, look: "plain", card: chosen.background.card ?? "print" } } : chosen;
+  const look = l.background.look ?? "scene";
   const f = frameOf(l);
   let why = "";
   const failed = (e: unknown) => {
@@ -88,27 +88,27 @@ async function paintScene(supabase: Db, chosen: Layers, feedback: string[], phot
     why = explain(e);
   };
   const loose = { ...l, background: { ...l.background, grounded: false }, product: l.product && { ...l.product, box: undefined } };
-  if (look === "photo") {
-    const { card } = l.background;
-    // The hero must load; another photo of a fan that doesn't is left out.
-    const got = await Promise.all(
-      photos.slice(0, card === "fan" ? 3 : 1).map((src, i) => fetchPhoto(src).catch((e) => (i ? (console.error("store photo unavailable", src, e), null) : Promise.reject(e)))),
-    );
-    return { background: card ? await prints(got.filter((p) => p !== null), card) : got[0]!, ai: false, layers: loose };
-  }
+  const { card = "cutout" } = l.background;
+  // The hero must load; another photo of a fan that doesn't is left out.
+  const framed = printed(l)
+    ? await prints(
+        (await Promise.all(photos.slice(0, card === "fan" ? 3 : 1).map((src, i) => fetchPhoto(src).catch((e) => (i ? (console.error("store photo unavailable", src, e), null) : Promise.reject(e)))))).filter((p) => p !== null),
+        card,
+      )
+    : undefined;
   // A product running off the ad's bottom has no surface to stand on: it goes on a scene of its own, blurred behind it.
-  if (look === "scene" && l.product?.kind === "cutout" && !l.product.bleed) {
+  if (look === "scene" && l.product?.kind === "cutout" && !l.product.bleed && !framed) {
     const product = await get(supabase, l.product.path);
     const { width = 1, height = 1 } = await sharp(product).metadata();
     const box = l.place?.product ?? productBox(l.product, { width, height }, l.copy, f);
     const painted = await paintAround(product, box, aroundPrompt(l.background.prompt, feedback, f), f).catch(failed);
-    if (painted) return { background: painted, ai: true, layers: { ...l, background: { ...l.background, grounded: true }, product: { ...l.product, box } } };
+    if (painted) return { background: painted, prints: framed, ai: true, layers: { ...l, background: { ...l.background, grounded: true }, product: { ...l.product, box } } };
   } else if (look === "scene") {
     const painted = await paintBackground(backgroundPrompt(l.background.prompt, l.product ? "card" : "none", feedback, f), f).catch(failed);
-    if (painted) return { background: painted, ai: true, layers: l };
+    if (painted) return { background: painted, prints: framed, ai: true, layers: l };
   }
   const plain = look === "plain" ? l : { ...l, background: { ...l.background, backdrop: undefined } };
-  return { background: await plainBackground(plain), ai: false, layers: loose, note: why && `No AI scene, so this version uses the brand color. ${why}` };
+  return { background: await plainBackground(plain), prints: framed, ai: false, layers: loose, note: why && `No AI scene, so this version uses the brand color. ${why}` };
 }
 
 /** Layer 1 is painted, then every layer is drawn on top. */
@@ -125,13 +125,12 @@ async function paintVariant(supabase: Db, id: string) {
     const hero = v.ads.products?.hero as Hero | null;
     const images = (v.ads.products?.images as ProductImage[] | undefined) ?? [];
     const photos = [...new Set([hero?.src, ...images.map((i) => i.src)].filter((src) => !!src))] as string[];
-    const { background: painted, ai, layers: l, note } = await paintScene(supabase, v.layers as unknown as Layers, await feedbackFor(supabase, v.ad_id), photos);
+    const { background: painted, prints: framed, ai, layers: l, note } = await paintScene(supabase, v.layers as unknown as Layers, await feedbackFor(supabase, v.ad_id), photos);
     const base = `${v.workspace_id}/${id}`;
-    // Kept to redraw later versions: a JPEG is a tenth of the PNG's size (a transparent store photo goes on white); prints keep their transparency.
-    const printed = l.background.look === "photo" && !!l.background.card;
-    const background = printed ? painted : await sharp(painted).flatten({ background: "#ffffff" }).jpeg({ quality: 92 }).toBuffer();
-    const layers: Layers = { ...l, background: { ...l.background, path: `${base}/background.${printed ? "png" : "jpg"}` } };
-    await put(supabase, layers.background.path!, background);
+    // Kept to redraw later versions: a JPEG is a tenth of the PNG's size; prints keep their transparency.
+    const background = await sharp(painted).flatten({ background: "#ffffff" }).jpeg({ quality: 92 }).toBuffer();
+    const layers: Layers = { ...l, background: { ...l.background, path: `${base}/background.jpg`, prints: framed && `${base}/prints.png` } };
+    await Promise.all([put(supabase, layers.background.path!, background), framed && put(supabase, layers.background.prints!, framed)]);
     const { png, drawn } = await draw(supabase, layers, background, `${base}/ad.png`);
     const style = ai ? "scene" : "plain";
     // Notes: what fell back while making it (the logo, the AI scene), and why.
@@ -145,7 +144,7 @@ async function paintVariant(supabase: Db, id: string) {
     await track(supabase, "variant_ready", { variantId: id, ms: Date.now() - started, style, look: l.background.look ?? "scene", grounded: !!l.background.grounded });
     const reference = hero ? await fetchPhoto(hero.src).catch(() => null) : null;
     // Prints are a deliberate layout: judged as prints, not as a scene the product failed to blend into.
-    const design = printed ? "By design the store's own photos are framed prints (white border, soft shadow) on a backdrop drawn in the brand's colors." : null;
+    const design = framed ? `By design the store's own photos are framed prints (white border, soft shadow) on ${ai ? "a painted scene" : "a backdrop drawn in the brand's colors"}.` : null;
     const review = await critique(png, reference, design).catch((e) => console.error("critic failed", id, e));
     if (review) await supabase.from("variants").update({ critic: review }).eq("id", id);
   } catch (e) {
@@ -161,7 +160,7 @@ async function paintVariant(supabase: Db, id: string) {
 const paintLater = (supabase: Db, ids: string[]) => after(() => Promise.allSettled(ids.map((id) => paintVariant(supabase, id))));
 
 /** "Create my three ads": one ad per approved angle, all built on the chosen product's real photo. */
-export async function createAds(supabase: Db, campaignId: string, look: Look = "scene", format: Format = "interstitial") {
+export async function createAds(supabase: Db, campaignId: string, look: Look = "scene", format: Format = "interstitial", card: Card = "cutout") {
   const { data: c, error } = await supabase
     .from("campaigns")
     .select("id, workspace_id, brand_id, status, brief, brands!inner(kit), products(id, workspace_id, title, images, hero, url, price, compare_at_price, currency)")
@@ -187,7 +186,7 @@ export async function createAds(supabase: Db, campaignId: string, look: Look = "
     .insert(
       ads.map((ad, i) => ({
         ad_id: ad.id,
-        layers: asJson(planLayers(kit, { ...(ad.angle as unknown as Angle), offer: offer ?? undefined }, p ? { ...p, hero } : null, logo.path, look, format, i)),
+        layers: asJson(planLayers(kit, { ...(ad.angle as unknown as Angle), offer: offer ?? undefined }, p ? { ...p, hero } : null, logo.path, look, format, i, card)),
         change_summary: "First version",
         error: logo.note,
       })),
@@ -281,8 +280,7 @@ export async function refine(supabase: Db, adId: string, { feedback, copy = {}, 
       ...parent.layers.background,
       look: look ?? parent.layers.background.look,
       backdrop: backdrop ?? parent.layers.background.backdrop,
-      // A new look paints anew, so it can start on prints (the agent's look switch sends no card).
-      card: card ?? parent.layers.background.card ?? (relooked ? "print" : undefined),
+      card: card ?? parent.layers.background.card,
       // Versions made before palettes were kept take the brand's from its kit.
       palette: parent.layers.background.palette ?? paletteOf(parent.kit),
       ...(reblurred && { blur }),
@@ -297,7 +295,7 @@ export async function refine(supabase: Db, adId: string, { feedback, copy = {}, 
     ...(repriced ? [price ? "Your price" : "Price tag hidden"] : []),
     ...(relooked ? [`Background: ${LOOKS[look!].label}`] : []),
     ...(rebackdropped ? [`Backdrop: ${BACKDROPS[backdrop!].label}`] : []),
-    ...(recarded ? [`Photos: ${CARDS[card!].label}`] : []),
+    ...(recarded ? [`Product: ${CARDS[card!].label}`] : []),
     ...(reformatted ? [`Format: ${FRAMES[format!].label}`] : []),
     ...(placed ? [place ? "Your layout" : "Layout reset"] : []),
     ...(recolored ? ["Your colors"] : []),

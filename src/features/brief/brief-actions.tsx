@@ -3,7 +3,7 @@ import { ArrowUpRight } from "lucide-react";
 import { useState, useTransition } from "react";
 import { OptionPicker } from "@/components/option-picker";
 import { failure, lost } from "@/core/errors";
-import { FRAMES, LOOKS, type Format, type Look } from "@/features/composer/layers";
+import { CARDS, FRAMES, LOOKS, type Card, type Format, type Look } from "@/features/composer/layers";
 import { adjustDirection, approveBrief } from "./actions";
 
 export function BriefActions({ campaignId }: { campaignId: string }) {
@@ -11,6 +11,7 @@ export function BriefActions({ campaignId }: { campaignId: string }) {
   const [direction, setDirection] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [look, setLook] = useState<Look>("scene");
+  const [card, setCard] = useState<Card>("cutout");
   const [format, setFormat] = useState<Format>("interstitial");
   const [rewriting, startRewrite] = useTransition();
   const [creating, startCreate] = useTransition();
@@ -37,7 +38,15 @@ export function BriefActions({ campaignId }: { campaignId: string }) {
       </section>
       <section className="space-y-3">
         <h2 className="text-sm font-medium">
-          <span className="text-subtle">04 /</span> Format
+          <span className="text-subtle">04 /</span> Product
+        </h2>
+        <div className="max-w-xl">
+          <OptionPicker label="Product" options={CARDS} defaultValue="cutout" onChange={setCard} disabled={busy} />
+        </div>
+      </section>
+      <section className="space-y-3">
+        <h2 className="text-sm font-medium">
+          <span className="text-subtle">05 /</span> Format
         </h2>
         <div className="max-w-xl">
           <OptionPicker label="Format" options={FRAMES} defaultValue="interstitial" onChange={setFormat} disabled={busy} />
@@ -67,7 +76,7 @@ export function BriefActions({ campaignId }: { campaignId: string }) {
           disabled={busy}
           onClick={() =>
             startCreate(async () => {
-              const error = failure(await approveBrief(campaignId, look, format).catch(lost));
+              const error = failure(await approveBrief(campaignId, look, format, card).catch(lost));
               setError(error && `Couldn't start the ads: ${error}`);
             })
           }

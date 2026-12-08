@@ -49,24 +49,29 @@ async function Studio({ params, searchParams }: PageProps<"/studio/[id]">) {
     return {
       id: a.id,
       angle: a.angle as unknown as Angle,
-      versions: sorted.map((v, i) => ({
-        id: v.id,
-        n: i + 1,
-        status: v.status,
-        url: v.png_path ? (view.get(v.png_path) ?? null) : null,
-        downloadUrl: v.png_path ? (download.get(v.png_path) ?? null) : null,
-        approved: !!v.approved_at,
-        changes: (v.change_summary ?? "").split("\n").filter(Boolean),
-        feedback: (sorted.find((p) => p.id === v.parent_id)?.feedback ?? []).map((f) => f.text),
-        copy: (v.layers as unknown as Layers).copy,
-        price: (v.layers as unknown as Layers).price,
-        look: (v.layers as unknown as Layers).background.look ?? "scene",
-        backdrop: (v.layers as unknown as Layers).background.backdrop,
-        card: (v.layers as unknown as Layers).background.card,
-        format: (v.layers as unknown as Layers).format ?? "interstitial",
-        issues: ((v.critic as { sceneIssues?: string[] } | null)?.sceneIssues ?? []).slice(0, 3),
-        error: v.error,
-      })),
+      versions: sorted.map((v, i) => {
+        const l = v.layers as unknown as Layers;
+        return {
+          id: v.id,
+          n: i + 1,
+          status: v.status,
+          url: v.png_path ? (view.get(v.png_path) ?? null) : null,
+          downloadUrl: v.png_path ? (download.get(v.png_path) ?? null) : null,
+          approved: !!v.approved_at,
+          changes: (v.change_summary ?? "").split("\n").filter(Boolean),
+          feedback: (sorted.find((p) => p.id === v.parent_id)?.feedback ?? []).map((f) => f.text),
+          copy: l.copy,
+          price: l.price,
+          // A store-photo version (made before prints) shows as its prints on the brand color.
+          look: l.background.look === "photo" ? "plain" : (l.background.look ?? "scene"),
+          backdrop: l.background.backdrop,
+          card: l.background.card ?? (l.background.look === "photo" ? "print" : undefined),
+          hasProduct: !!l.product,
+          format: l.format ?? "interstitial",
+          issues: ((v.critic as { sceneIssues?: string[] } | null)?.sceneIssues ?? []).slice(0, 3),
+          error: v.error,
+        };
+      }),
     };
   });
 

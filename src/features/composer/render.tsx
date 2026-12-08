@@ -6,7 +6,7 @@ import { luminance } from "@/core/color";
 import { plainBackground } from "@/features/image/background";
 import { buttonOn } from "./backdrop";
 import { loadFont } from "./fonts";
-import { blurOf, copyBlock, FOCUS_SHARP, focusOf, frameOf, productBox, type Box, type Frame, type Layers } from "./layers";
+import { blurOf, copyBlock, FOCUS_SHARP, focusOf, frameOf, printed, productBox, type Box, type Frame, type Layers } from "./layers";
 import { Overlay } from "./overlay";
 
 /** Below this contrast with the ink, a pixel behind the copy is a problem (WCAG AA for body text). */
@@ -103,14 +103,14 @@ const scrim = (dark: boolean, f: Frame, end: number) => {
  */
 export async function render(l: Layers, a: { background: Buffer; product: Buffer | null; logo: Buffer | null }) {
   const f = frameOf(l);
-  // The store-photo look: the photo is the card. A lifestyle photo, blurred, is its own backdrop; a packshot sits on the brand color.
-  // Prints carry their own frame and shadow, on the brand's backdrop.
+  // The store-photo look (versions made before prints): the photo is the card. A lifestyle photo, blurred, is its own
+  // backdrop; a packshot, or its prints, sit on the brand backdrop. Prints carry their own frame and shadow.
   const photo = l.background.look === "photo";
-  const prints = photo && !!l.background.card;
-  const kind = photo ? "card" : l.product?.kind;
+  const prints = printed(l);
+  const kind = photo || prints ? "card" : l.product?.kind;
   const bleed = kind === "cutout" && !!l.product?.bleed;
   const productImage = photo ? a.background : a.product;
-  const backdrop = prints || (photo && l.product?.kind === "cutout") ? await plainBackground(l) : a.background;
+  const backdrop = photo && (prints || l.product?.kind === "cutout") ? await plainBackground(l) : a.background;
   const scene = await sharp(backdrop).resize(f.w, f.h, { fit: "cover" }).png().toBuffer();
   const size = productImage && (await sharp(productImage).metadata());
   const box = l.product && kind && size ? (l.place?.product ?? l.product.box ?? productBox({ ...l.product, kind }, { width: size.width ?? 1, height: size.height ?? 1 }, l.copy, f)) : null;

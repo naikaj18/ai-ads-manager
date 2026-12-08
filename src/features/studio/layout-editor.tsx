@@ -4,7 +4,7 @@ import { readableOn } from "@/core/color";
 import { failure, lost, type Failed } from "@/core/errors";
 import { same } from "@/core/same";
 import { backdropSvg, buttonOn } from "@/features/composer/backdrop";
-import { blurOf, FOCUS_SHARP, focusOf, frameOf, MAX_BLUR, productBox, type Box, type Layers, type Part, type Spot } from "@/features/composer/layers";
+import { blurOf, FOCUS_SHARP, focusOf, frameOf, MAX_BLUR, printed, productBox, type Box, type Layers, type Part, type Spot } from "@/features/composer/layers";
 import { fontNames, Overlay } from "@/features/composer/overlay";
 import { layoutOf, refineAd } from "./actions";
 
@@ -53,10 +53,10 @@ export function LayoutEditor({ adId, variantId, onClose }: Props) {
   const f = frameOf(l);
   const k = Math.min(VIEW.w / f.w, VIEW.h / f.h);
   const photo = l.background.look === "photo";
-  const prints = photo && !!l.background.card;
-  // Drawn in code, as the renderer draws it: the brand backdrop behind prints or a packshot card.
-  const branded = prints || (photo && l.product?.kind === "cutout");
-  const kind = photo ? "card" : l.product?.kind;
+  const prints = printed(l);
+  // Drawn in code, as the renderer draws it: the brand backdrop behind a store photo's prints or packshot card.
+  const branded = photo && (prints || l.product?.kind === "cutout");
+  const kind = photo || prints ? "card" : l.product?.kind;
   const productSrc = photo ? data.background : data.product;
   const auto = l.product && kind && natural ? productBox({ ...l.product, kind }, natural, l.copy, f) : null;
   const box = l.place?.product ?? l.product?.box ?? auto;

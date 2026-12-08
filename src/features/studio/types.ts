@@ -15,6 +15,8 @@ export interface VersionView {
   look: Look;
   backdrop?: Backdrop;
   card?: Card;
+  /** A brand ad has no product to show. */
+  hasProduct: boolean;
   format: Format;
   issues: string[];
   /** Why it failed, or what fell back while making it (the logo, the AI scene). */

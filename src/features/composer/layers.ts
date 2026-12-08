@@ -116,12 +116,11 @@ export const FRAMES: Record<Format, Frame> = {
 
 export const frameOf = (l: Pick<Layers, "format">) => FRAMES[l.format ?? "interstitial"];
 
-/** How layer 1 is made: painted by AI around the product, the brand's color, or the store's own photo. */
-export type Look = "scene" | "plain" | "photo";
+/** How layer 1 is made: painted by AI, or drawn from the brand's colors. Versions made before also have "photo": the store's photo as the backdrop. */
+export type Look = "scene" | "plain";
 export const LOOKS: Record<Look, { label: string; hint: string }> = {
-  scene: { label: "AI scene", hint: "Painted around your product" },
+  scene: { label: "AI scene", hint: "Painted for your product" },
   plain: { label: "Brand color", hint: "Clean, no AI" },
-  photo: { label: "Store photo", hint: "The store's own photo" },
 };
 
 /** The brand-color backdrop, drawn in code from the brand's own colors. */
@@ -133,17 +132,17 @@ export const BACKDROPS: Record<Backdrop, { label: string; hint: string }> = {
   bold: { label: "Bold", hint: "All brand color" },
 };
 
-/** How the store-photo look shows the store's photos. */
-export type Card = "print" | "tilted" | "fan";
+/** How the product is shown, on either look: on its own, or the store's photos as prints. */
+export type Card = "cutout" | "print" | "tilted" | "fan";
 export const CARDS: Record<Card, { label: string; hint: string }> = {
+  cutout: { label: "Cut-out", hint: "The product on its own" },
   print: { label: "Print", hint: "One framed photo" },
   tilted: { label: "Tilted", hint: "A print, slightly turned" },
   fan: { label: "Fanned", hint: "Up to three photos" },
 };
 
-/** The three ads of a campaign get different backdrops and prints, so they read as three ideas, not one template. */
+/** The three ads of a campaign get different backdrops, so they read as three ideas, not one template. */
 const BACKDROP_ORDER: Backdrop[] = ["studio", "aura", "bold"];
-const CARD_ORDER: Card[] = ["print", "tilted", "fan"];
 
 export type Palette = Pick<Colors, "primary" | "accent" | "secondary">;
 export const paletteOf = (kit: Partial<Kit>): Palette | undefined => {
@@ -177,15 +176,16 @@ export interface Layers {
   /**
    * 1. The look the marketer chose (an AI scene when missing). A scene's prompt is kept so feedback can revise it.
    * Grounded: painted around the product, so the scene carries its shadow and light, and the product must stay in
-   * the box it was painted in. A store photo is both the backdrop (blurred) and the product card; with a card style, the
-   * store's photos become prints on the brand backdrop. Versions made before backdrops and prints have neither.
+   * the box it was painted in. A store photo (versions made before prints) is both the backdrop and the product card,
+   * or with a card style its prints are the background file. Prints: the store's photos framed, shown as the product.
    */
   background: {
     prompt: string;
     path: string | null;
+    prints?: string;
     color: string;
     grounded?: boolean;
-    look?: Look;
+    look?: Look | "photo";
     blur?: number;
     backdrop?: Backdrop;
     card?: Card;
@@ -244,6 +244,7 @@ export function planLayers(
   format: Format = "interstitial",
   /** The ad's place in its campaign. */
   i = 0,
+  card: Card = "cutout",
 ): Layers {
   const c = kit.colors?.value;
   const cta = c?.primary ?? c?.accent ?? "#191919";
@@ -254,9 +255,10 @@ export function planLayers(
       prompt: copy.scene,
       path: null,
       color: c?.background ?? "#f8f7f4",
-      look: look === "photo" && !product?.hero ? "scene" : look,
+      look,
       palette: paletteOf(kit),
-      ...(look !== "scene" && { backdrop: BACKDROP_ORDER[i % 3], card: CARD_ORDER[i % 3] }),
+      ...(look === "plain" && { backdrop: BACKDROP_ORDER[i % 3] }),
+      ...(product?.hero && { card }),
     },
     product: product?.hero ? { path: product.hero.path, kind: product.hero.kind, scale: 1, bleed: product.hero.bleed } : null,
     logo: { path: logoPath, name: kit.name?.value ?? "" },
@@ -308,17 +310,20 @@ export function textBottom(copy: Layers["copy"], f: Frame = INTERSTITIAL) {
 /** The offer badge above the headline, sized by the format's body text. */
 export const offerBadge = (f: Frame) => ({ height: Math.round(f.body * 1.4), gap: Math.round(f.body * 0.6), font: Math.round(f.body * 0.8) });
 
+/** The store's photos shown as prints instead of the product on its own. A brand ad has none. */
+export const printed = (l: Layers) => !!l.product && !!l.background.card && l.background.card !== "cutout";
+
 /** The scene's blur: the marketer's, otherwise the default for how the product sits in it. A brand color or a brand ad stays sharp. */
 export function blurOf(l: Layers) {
   if (l.background.blur !== undefined) return l.background.blur;
   if (l.background.look === "photo") return l.product?.kind === "cutout" || l.background.card ? 0 : CARD_BLUR;
   if (l.background.look === "plain" || !l.product) return 0;
-  return l.product.kind === "card" ? CARD_BLUR : l.product.bleed ? PORTRAIT_BLUR : SCENE_BLUR;
+  return l.product.kind === "card" || printed(l) ? CARD_BLUR : l.product.bleed ? PORTRAIT_BLUR : SCENE_BLUR;
 }
 
 /** Where the scene stays sharp: the ground around a product standing in it. None for a card or a model running off the bottom. */
 export function focusOf(l: Layers, box: Box) {
-  if (l.background.look !== "scene" || l.product?.kind !== "cutout" || l.product.bleed) return null;
+  if (l.background.look !== "scene" || l.product?.kind !== "cutout" || l.product.bleed || printed(l)) return null;
   return { cx: box.left + box.width / 2, cy: box.top + box.height, rx: box.width * 0.9, ry: box.height * 0.45 };
 }
 

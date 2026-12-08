@@ -63,8 +63,8 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
     // Versions made before backdrops and prints show the first of each.
     const backdrop = text("backdrop") as Backdrop;
     const card = text("card") as Card;
-    const rebackdrop = look !== "scene" && backdrop !== (latest.backdrop ?? "studio");
-    const recard = look === "photo" && card !== (latest.card ?? "print");
+    const rebackdrop = look === "plain" && backdrop !== (latest.backdrop ?? "studio");
+    const recard = latest.hasProduct && card !== (latest.card ?? "cutout");
     const reformat = format !== latest.format;
     const offer = text("offer");
     const reoffered = offer !== (latest.copy.offer ?? "");
@@ -203,13 +203,13 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
               Background
               <OptionPicker label="Background" options={LOOKS} name="look" defaultValue={latest?.look ?? "scene"} onChange={setLook} disabled={working} />
             </div>
-            {look === "photo" && (
+            {latest?.hasProduct && (
               <div className="space-y-1 text-sm">
-                Photos
-                <OptionPicker label="Photos" options={CARDS} name="card" defaultValue={latest?.card ?? "print"} disabled={working} />
+                Product
+                <OptionPicker label="Product" options={CARDS} name="card" defaultValue={latest.card ?? "cutout"} disabled={working} />
               </div>
             )}
-            {look !== "scene" && (
+            {look === "plain" && (
               <div className="space-y-1 text-sm">
                 Backdrop
                 <OptionPicker label="Backdrop" options={BACKDROPS} name="backdrop" defaultValue={latest?.backdrop ?? "studio"} disabled={working} />
@@ -232,7 +232,7 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
                 {latest.approved ? "Unapprove this version" : "✓ Approve this version"}
               </button>
             )}
-            <p className="text-xs text-subtle">Copy and price changes, a brand-color or store-photo background are ready in seconds. A new AI scene or format takes about 30.</p>
+            <p className="text-xs text-subtle">Copy, price, brand-color and product changes are ready in seconds. A new AI scene or format takes about 30.</p>
           </form>
         </div>
       </DialogContent>

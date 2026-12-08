@@ -24,11 +24,11 @@ export function agentTools(supabase: Db, campaign: Campaign) {
     }),
     setBackground: tool({
       description:
-        "Switch an ad's background: an AI scene painted around the product, the brand's color, or the store's own product photo. Brand color and store photo are ready in seconds, a scene in about 30.",
-      inputSchema: z.object({ adId: z.string().uuid(), look: z.enum(["scene", "plain", "photo"]) }),
-      execute: async ({ adId, look }) => {
+        "Switch an ad's background, an AI scene or the brand's colors, and optionally how the product shows on it: cut out on its own, or the store's photos as one print, a tilted print or up to three fanned. Brand color is ready in seconds, a scene in about 30.",
+      inputSchema: z.object({ adId: z.string().uuid(), look: z.enum(["scene", "plain"]), product: z.enum(["cutout", "print", "tilted", "fan"]).optional() }),
+      execute: async ({ adId, look, product }) => {
         await ownAd(supabase, campaign.id, adId);
-        await refine(supabase, adId, { look });
+        await refine(supabase, adId, { look, card: product });
         return "New version started.";
       },
     }),
