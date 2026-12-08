@@ -18,3 +18,7 @@ export const readableOn = (bg: string) => (contrast(bg, "#111111") >= contrast(b
 /** Keep the brand's text color when it is readable on `bg` (WCAG AA), otherwise fall back to black/white. */
 export const textOn = (bg: string, preferred: string | null) =>
   preferred && contrast(bg, preferred) >= 4.5 ? preferred : readableOn(bg);
+
+/** `a` moved toward `b` by t (0 to 1). */
+export const mix = (a: string, b: string, t: number) =>
+  "#" + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, "0")).join("");

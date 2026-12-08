@@ -1,5 +1,5 @@
 import type { Angle } from "@/features/brief";
-import type { Format, Layers, Look } from "@/features/composer/layers";
+import type { Backdrop, Card, Format, Layers, Look } from "@/features/composer/layers";
 
 export interface VersionView {
   id: string;
@@ -13,6 +13,8 @@ export interface VersionView {
   copy: Layers["copy"];
   price: Layers["price"];
   look: Look;
+  backdrop?: Backdrop;
+  card?: Card;
   format: Format;
   issues: string[];
   /** Why it failed, or what fell back while making it (the logo, the AI scene). */

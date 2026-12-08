@@ -120,6 +120,12 @@ describe("planLayers", () => {
     expect(planLayers({}, copy, null, null, "photo").background.look).toBe("scene");
     expect(planLayers({}, copy, null, null, "plain").background.look).toBe("plain");
   });
+
+  it("gives a campaign's three ads different backdrops and prints, and an AI scene neither", () => {
+    const made = [0, 1, 2].map((i) => planLayers({}, copy, product, null, "photo", "interstitial", i).background);
+    expect(made.map((b) => [b.backdrop, b.card])).toEqual([["studio", "print"], ["aura", "tilted"], ["bold", "fan"]]);
+    expect(planLayers({}, copy, product, null, "scene").background).not.toHaveProperty("backdrop");
+  });
 });
 
 describe("tidyHeadline", () => {

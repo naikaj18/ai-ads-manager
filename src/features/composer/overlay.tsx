@@ -47,8 +47,9 @@ export function Overlay({ l, f, ink, logoInk, logo, plate, fonts, bind }: Props)
         }}
       >
         {logo ? (
+          // The style too: the editor's page CSS sets img height to auto, which would show the file at its own size.
           // eslint-disable-next-line jsx-a11y/alt-text -- drawn by Satori, or a preview of that drawing
-          <img src={logo.src} width={logo.width} height={logoH} />
+          <img src={logo.src} width={logo.width} height={logoH} style={{ height: logoH, width: logo.width ?? "auto" }} />
         ) : (
           <span style={{ fontFamily: fonts.heading, fontWeight: 800, fontSize: Math.round(logoH * 0.69), color: logoInk }}>{l.logo.name}</span>
         )}

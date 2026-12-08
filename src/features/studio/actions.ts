@@ -22,6 +22,8 @@ const Refinement = z.object({
     .nullable()
     .optional(),
   look: z.enum(["scene", "plain", "photo"]).optional(),
+  backdrop: z.enum(["studio", "aura", "deep", "bold"]).optional(),
+  card: z.enum(["print", "tilted", "fan"]).optional(),
   format: z.enum(["interstitial", "story", "feed", "landscape"]).optional(),
   place: z
     .object({

@@ -3,6 +3,7 @@ import { useEffect, useId, useState, useTransition, type PointerEvent } from "re
 import { readableOn } from "@/core/color";
 import { failure, lost, type Failed } from "@/core/errors";
 import { same } from "@/core/same";
+import { backdropSvg, buttonOn } from "@/features/composer/backdrop";
 import { blurOf, FOCUS_SHARP, focusOf, frameOf, MAX_BLUR, productBox, type Box, type Layers, type Part, type Spot } from "@/features/composer/layers";
 import { fontNames, Overlay } from "@/features/composer/overlay";
 import { layoutOf, refineAd } from "./actions";
@@ -52,13 +53,16 @@ export function LayoutEditor({ adId, variantId, onClose }: Props) {
   const f = frameOf(l);
   const k = Math.min(VIEW.w / f.w, VIEW.h / f.h);
   const photo = l.background.look === "photo";
+  const prints = photo && !!l.background.card;
+  // Drawn in code, as the renderer draws it: the brand backdrop behind prints or a packshot card.
+  const branded = prints || (photo && l.product?.kind === "cutout");
   const kind = photo ? "card" : l.product?.kind;
   const productSrc = photo ? data.background : data.product;
   const auto = l.product && kind && natural ? productBox({ ...l.product, kind }, natural, l.copy, f) : null;
   const box = l.place?.product ?? l.product?.box ?? auto;
   const blur = blurOf(l);
   const focus = box && focusOf(l, box);
-  const plain = l.background.look === "plain" || (photo && l.product?.kind === "cutout");
+  const plain = l.background.look === "plain" || branded;
   const repaints = !!l.background.grounded && !!l.place?.product && !same(l.place.product, l.product?.box);
 
   /** Where a part is now, in frame pixels: the button row is measured by its tag and button, not its full-width row. */
@@ -116,7 +120,7 @@ export function LayoutEditor({ adId, variantId, onClose }: Props) {
 
   return (
     <div className="flex flex-col items-center gap-4">
-      {[...fontNames(l.style.heading).map((n) => fontLink(n, 800)), ...fontNames(l.style.body).map((n) => fontLink(n, 600)), fontLink("Inter", 600), fontLink("Inter", 800)].map(
+      {[...new Set([...fontNames(l.style.heading).map((n) => fontLink(n, 800)), ...fontNames(l.style.body).map((n) => fontLink(n, 600)), fontLink("Inter", 600), fontLink("Inter", 800)])].map(
         (href) => (
           <link key={href} rel="stylesheet" href={href} />
         ),
@@ -140,8 +144,8 @@ export function LayoutEditor({ adId, variantId, onClose }: Props) {
         }}
       >
         <div id={frameId} className="absolute top-0 left-0 origin-top-left overflow-hidden" style={{ width: f.w, height: f.h, transform: `scale(${k})` }}>
-          {photo && l.product?.kind === "cutout" ? (
-            <div className="absolute inset-0" style={{ background: `linear-gradient(${l.background.color}8c, ${l.background.color}), #ffffff` }} />
+          {branded ? (
+            <img src={`data:image/svg+xml,${encodeURIComponent(backdropSvg(l))}`} alt="" className="absolute inset-0 size-full" />
           ) : (
             // The scene, and on top its blurred copy, faded out around the product's focus as in the PNG.
             <>
@@ -166,7 +170,7 @@ export function LayoutEditor({ adId, variantId, onClose }: Props) {
               draggable={false}
               onLoad={(e) => setNatural({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
               {...productGrab}
-              className={`${productGrab.className} absolute ${kind === "card" ? "rounded-[36px] shadow-2xl" : ""} ${box ? "" : "invisible"}`}
+              className={`${productGrab.className} absolute ${kind === "card" && !prints ? "rounded-[36px] shadow-2xl" : ""} ${box ? "" : "invisible"}`}
               style={box ? { left: box.left, top: box.top, width: box.width, height: box.height } : undefined}
             />
           )}
@@ -178,7 +182,7 @@ export function LayoutEditor({ adId, variantId, onClose }: Props) {
           )}
           <div className="pointer-events-none absolute inset-0">
             <Overlay
-              l={l}
+              l={{ ...l, style: buttonOn(l) }}
               f={f}
               ink={l.style.ink ?? l.drawn!.ink}
               logoInk={l.style.logoInk ?? l.drawn!.logoInk}

@@ -6,7 +6,7 @@ import { OptionPicker } from "@/components/option-picker";
 import { failure, lost } from "@/core/errors";
 import { same } from "@/core/same";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { FRAMES, LOOKS, type Format, type Look } from "@/features/composer/layers";
+import { BACKDROPS, CARDS, FRAMES, LOOKS, type Backdrop, type Card, type Format, type Look } from "@/features/composer/layers";
 import { refineAd, setApproved } from "./actions";
 import { LayoutEditor } from "./layout-editor";
 import { busy, type AdView, type VersionView } from "./types";
@@ -48,6 +48,7 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
   const previous = ready.at(-2);
   const working = busy(ad) || pending;
   const failed = ad.versions.at(-1)?.status === "failed";
+  const [look, setLook] = useState<Look>(latest?.look ?? "scene");
 
   const submit = (form: FormData) => {
     if (!latest) return;
@@ -57,16 +58,20 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
     const changed = Object.fromEntries(Object.entries(copy).filter(([k, val]) => val && val !== latest.copy[k as keyof typeof copy]));
     const price = text("price") ? { now: text("price"), was: text("was") || null } : null;
     const repriced = !same(price, latest.price);
-    const look = text("look") as Look;
     const format = text("format") as Format;
     const relook = look !== latest.look;
+    // Versions made before backdrops and prints show the first of each.
+    const backdrop = text("backdrop") as Backdrop;
+    const card = text("card") as Card;
+    const rebackdrop = look !== "scene" && backdrop !== (latest.backdrop ?? "studio");
+    const recard = look === "photo" && card !== (latest.card ?? "print");
     const reformat = format !== latest.format;
     const offer = text("offer");
     const reoffered = offer !== (latest.copy.offer ?? "");
-    if (!feedback && !Object.keys(changed).length && !repriced && !relook && !reformat && !reoffered)
+    if (!feedback && !Object.keys(changed).length && !repriced && !relook && !rebackdrop && !recard && !reformat && !reoffered)
       return setError("Change the copy, price, offer, background or format, or write what to change.");
     start(async () => {
-      const error = failure(await refineAd(ad.id, { feedback, copy: changed, ...(repriced && { price }), ...(relook && { look }), ...(reformat && { format }), ...(reoffered && { offer }) }).catch(lost));
+      const error = failure(await refineAd(ad.id, { feedback, copy: changed, ...(repriced && { price }), ...(relook && { look }), ...(rebackdrop && { backdrop }), ...(recard && { card }), ...(reformat && { format }), ...(reoffered && { offer }) }).catch(lost));
       setError(error);
       if (!error) setChips([]);
     });
@@ -196,8 +201,20 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
             </label>
             <div className="space-y-1 text-sm">
               Background
-              <OptionPicker label="Background" options={LOOKS} name="look" defaultValue={latest?.look ?? "scene"} disabled={working} />
+              <OptionPicker label="Background" options={LOOKS} name="look" defaultValue={latest?.look ?? "scene"} onChange={setLook} disabled={working} />
             </div>
+            {look === "photo" && (
+              <div className="space-y-1 text-sm">
+                Photos
+                <OptionPicker label="Photos" options={CARDS} name="card" defaultValue={latest?.card ?? "print"} disabled={working} />
+              </div>
+            )}
+            {look !== "scene" && (
+              <div className="space-y-1 text-sm">
+                Backdrop
+                <OptionPicker label="Backdrop" options={BACKDROPS} name="backdrop" defaultValue={latest?.backdrop ?? "studio"} disabled={working} />
+              </div>
+            )}
             <div className="space-y-1 text-sm">
               Format
               <OptionPicker label="Format" options={FRAMES} name="format" defaultValue={latest?.format ?? "interstitial"} disabled={working} />

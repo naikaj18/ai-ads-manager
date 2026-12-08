@@ -14,12 +14,12 @@ export const Critique = z.object({
 const small = (png: Buffer) => sharp(png).resize({ width: 540 }).jpeg({ quality: 80 }).toBuffer();
 
 /** Advisory only: a second opinion logged next to the ad. The product pixels are already restored by code. */
-export async function critique(ad: Buffer, reference: Buffer | null) {
+export async function critique(ad: Buffer, reference: Buffer | null, design: string | null = null) {
   const content = [
     { type: "text" as const, text: "Image 1 is a finished social ad." + (reference ? " Image 2 is the original product photo." : "") },
     { type: "file" as const, data: await small(ad), mediaType: "image/jpeg" },
     ...(reference ? [{ type: "file" as const, data: await small(reference), mediaType: "image/jpeg" }] : []),
-    { type: "text" as const, text: "Review the ad as a strict creative director." },
+    { type: "text" as const, text: ["Review the ad as a strict creative director.", design].filter(Boolean).join(" ") },
   ];
   const { output } = await generateText({
     model: MODELS.fast,

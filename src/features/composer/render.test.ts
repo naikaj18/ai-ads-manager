@@ -21,4 +21,19 @@ describe("render", () => {
     const recolored = await render({ ...l, style: { ...l.style, ink: "#cc0000" } }, { background, product: null, logo: null });
     expect(recolored.drawn).toMatchObject({ ink: "#cc0000", logoInk: "#ffffff" });
   }, 20000);
+
+  it("fades the product's shadow softly, with no hard-edged band under it", async () => {
+    const background = await sharp({ create: { width: 1080, height: 1920, channels: 3, background: "#ffffff" } }).png().toBuffer();
+    const product = await sharp({ create: { width: 600, height: 400, channels: 4, background: "#202020ff" } }).png().toBuffer();
+    const copy = { headline: "Sharp boots.", description: "", cta: "Shop", scene: "" };
+    const l = planLayers({}, copy, { price: null, compare_at_price: null, currency: null, hero: { path: "p", kind: "cutout" } }, null, "plain");
+    const { png } = await render({ ...l, price: null }, { background, product, logo: null });
+    // Down the middle and across, from the product's base outward: no step between neighbouring pixels.
+    const { data, info } = await sharp(png).greyscale().raw().toBuffer({ resolveWithObject: true });
+    const at = (x: number, y: number) => data[y * info.width + x];
+    // Down to just above the button.
+    const steps = [...Array(75).keys()].map((d) => Math.abs(at(540, 1491 + d) - at(540, 1492 + d)));
+    const across = [...Array(538).keys()].map((d) => Math.abs(at(540 + d, 1500) - at(541 + d, 1500)));
+    expect(Math.max(...steps, ...across)).toBeLessThanOrEqual(10);
+  }, 20000);
 });

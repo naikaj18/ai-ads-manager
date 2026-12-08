@@ -1,5 +1,5 @@
 import { readableOn } from "@/core/color";
-import type { Kit } from "@/core/kit";
+import type { Colors, Kit } from "@/core/kit";
 import { same } from "@/core/same";
 
 /** Space between the last line of copy and the top of the product. */
@@ -124,6 +124,33 @@ export const LOOKS: Record<Look, { label: string; hint: string }> = {
   photo: { label: "Store photo", hint: "The store's own photo" },
 };
 
+/** The brand-color backdrop, drawn in code from the brand's own colors. */
+export type Backdrop = "studio" | "aura" | "deep" | "bold";
+export const BACKDROPS: Record<Backdrop, { label: string; hint: string }> = {
+  studio: { label: "Studio", hint: "Paper backdrop, soft light" },
+  aura: { label: "Aura", hint: "Brand colors, softly blended" },
+  deep: { label: "Deep", hint: "Dark and moody" },
+  bold: { label: "Bold", hint: "All brand color" },
+};
+
+/** How the store-photo look shows the store's photos. */
+export type Card = "print" | "tilted" | "fan";
+export const CARDS: Record<Card, { label: string; hint: string }> = {
+  print: { label: "Print", hint: "One framed photo" },
+  tilted: { label: "Tilted", hint: "A print, slightly turned" },
+  fan: { label: "Fanned", hint: "Up to three photos" },
+};
+
+/** The three ads of a campaign get different backdrops and prints, so they read as three ideas, not one template. */
+const BACKDROP_ORDER: Backdrop[] = ["studio", "aura", "bold"];
+const CARD_ORDER: Card[] = ["print", "tilted", "fan"];
+
+export type Palette = Pick<Colors, "primary" | "accent" | "secondary">;
+export const paletteOf = (kit: Partial<Kit>): Palette | undefined => {
+  const c = kit.colors?.value;
+  return c ? { primary: c.primary, accent: c.accent, secondary: c.secondary } : undefined;
+};
+
 export interface Box {
   left: number;
   top: number;
@@ -150,9 +177,20 @@ export interface Layers {
   /**
    * 1. The look the marketer chose (an AI scene when missing). A scene's prompt is kept so feedback can revise it.
    * Grounded: painted around the product, so the scene carries its shadow and light, and the product must stay in
-   * the box it was painted in. A store photo is both the backdrop (blurred) and the product card.
+   * the box it was painted in. A store photo is both the backdrop (blurred) and the product card; with a card style, the
+   * store's photos become prints on the brand backdrop. Versions made before backdrops and prints have neither.
    */
-  background: { prompt: string; path: string | null; color: string; grounded?: boolean; look?: Look; blur?: number };
+  background: {
+    prompt: string;
+    path: string | null;
+    color: string;
+    grounded?: boolean;
+    look?: Look;
+    blur?: number;
+    backdrop?: Backdrop;
+    card?: Card;
+    palette?: Palette;
+  };
   /**
    * 2 + 3. The store's own photo, cut out or shown as a card, and where it sits once placed. Null for a brand ad.
    * Bleed: the photo cuts the product off (a model cropped at the thighs), so it runs off the bottom of the ad.
@@ -204,13 +242,22 @@ export function planLayers(
   logoPath: string | null,
   look: Look = "scene",
   format: Format = "interstitial",
+  /** The ad's place in its campaign. */
+  i = 0,
 ): Layers {
   const c = kit.colors?.value;
   const cta = c?.primary ?? c?.accent ?? "#191919";
   return {
     format,
     // A brand ad has no product photo to show.
-    background: { prompt: copy.scene, path: null, color: c?.background ?? "#f8f7f4", look: look === "photo" && !product?.hero ? "scene" : look },
+    background: {
+      prompt: copy.scene,
+      path: null,
+      color: c?.background ?? "#f8f7f4",
+      look: look === "photo" && !product?.hero ? "scene" : look,
+      palette: paletteOf(kit),
+      ...(look !== "scene" && { backdrop: BACKDROP_ORDER[i % 3], card: CARD_ORDER[i % 3] }),
+    },
     product: product?.hero ? { path: product.hero.path, kind: product.hero.kind, scale: 1, bleed: product.hero.bleed } : null,
     logo: { path: logoPath, name: kit.name?.value ?? "" },
     copy: { headline: copy.headline, description: copy.description, cta: copy.cta, ...(copy.offer && { offer: copy.offer }) },
@@ -264,7 +311,7 @@ export const offerBadge = (f: Frame) => ({ height: Math.round(f.body * 1.4), gap
 /** The scene's blur: the marketer's, otherwise the default for how the product sits in it. A brand color or a brand ad stays sharp. */
 export function blurOf(l: Layers) {
   if (l.background.blur !== undefined) return l.background.blur;
-  if (l.background.look === "photo") return l.product?.kind === "cutout" ? 0 : CARD_BLUR;
+  if (l.background.look === "photo") return l.product?.kind === "cutout" || l.background.card ? 0 : CARD_BLUR;
   if (l.background.look === "plain" || !l.product) return 0;
   return l.product.kind === "card" ? CARD_BLUR : l.product.bleed ? PORTRAIT_BLUR : SCENE_BLUR;
 }
