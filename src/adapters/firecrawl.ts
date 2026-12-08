@@ -14,7 +14,8 @@ export type Page = {
   rawHtml?: string;
   branding?: Branding;
   json?: { products?: { title: string; url?: string; price?: number; image?: string }[]; categories?: { name: string; url: string }[]; images?: string[] };
-  metadata?: { title?: string; description?: string; language?: string; statusCode?: number };
+  /** url: where the page was read, after redirects. */
+  metadata?: { title?: string; description?: string; language?: string; statusCode?: number; url?: string };
 };
 
 export const productsFormat = {
