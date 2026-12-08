@@ -52,18 +52,22 @@ const CATEGORY_MS = 100_000;
  * homepage's. The homepage alone shows a dozen featured items, often the same model for men and women.
  */
 async function crawlProducts(page: Page | null, origin: string) {
-  const host = new URL(origin).host;
-  const categories = (page?.json?.categories ?? []).filter((c) => URL.canParse(c.url, origin) && new URL(c.url, origin).host === host).slice(0, CATEGORIES);
+  // Where the store lives after redirects: patagonia.com links its categories on www.patagonia.com.
+  const site = new URL(page?.metadata?.url ?? origin).origin;
+  const host = new URL(site).host;
+  const categories = (page?.json?.categories ?? []).filter((c) => URL.canParse(c.url, site) && new URL(c.url, site).host === host).slice(0, CATEGORIES);
   let failed: unknown;
   const pages = await Promise.all(
-    categories.map((c) => scrape(new URL(c.url, origin).href, [productsFormat], CATEGORY_MS).catch((e) => (console.error("category page failed", c.url, e), (failed ??= e), null))),
+    categories.map((c) => scrape(new URL(c.url, site).href, [productsFormat], CATEGORY_MS).catch((e) => (console.error("category page failed", c.url, e), (failed ??= e), null))),
   );
-  const all = [...pages.flatMap((p, i) => productsFromPage(p, origin, categories[i].name.trim().slice(0, 60))), ...productsFromPage(page, origin, null)];
+  const all = [...pages.flatMap((p, i) => productsFromPage(p, site, categories[i].name.trim().slice(0, 60))), ...productsFromPage(page, site, null)];
   const seen = new Set<string>();
-  const missed = pages.filter((p) => !p).length;
+  // A page with no products counts too: Patagonia shows automated visitors a "system maintenance" page, with status 200.
+  const missed = pages.filter((p) => !p?.json?.products?.length).length;
+  const why = failed ? explain(failed) : "They showed no products to our reader: some stores block automated visits.";
   return {
     products: all.filter((p) => !seen.has(p.externalId) && seen.add(p.externalId)),
-    problem: missed ? ([`${missed} of ${categories.length} category pages couldn't be read, so some products may be missing.`, explain(failed)] as Note) : null,
+    problem: missed ? ([`${missed} of ${categories.length} category pages couldn't be read, so some products may be missing.`, why] as Note) : null,
   };
 }
 
@@ -77,8 +81,13 @@ export async function collect(origin: string): Promise<Raw> {
   });
   if (!shopify && !page) throw new Error(`Couldn't read this site. ${explain(failed)}`);
   const crawled = shopify ? null : await crawlProducts(page, origin);
-  const problems = [page ? null : (["Couldn't read the homepage, so the logo, colors and fonts are missing.", explain(failed)] as Note), crawled?.problem ?? null];
-  return { shopify, page, products: shopify?.products ?? crawled!.products, problems: problems.filter((p) => p !== null) };
+  const products = shopify?.products ?? crawled!.products;
+  const problems = [
+    page ? null : (["Couldn't read the homepage, so the logo, colors and fonts are missing.", explain(failed)] as Note),
+    crawled?.problem ?? null,
+    products.length ? null : (["No products were found on the store's homepage or its category pages.", ""] as Note),
+  ];
+  return { shopify, page, products, problems: problems.filter((p) => p !== null) };
 }
 
 /** Raw research is shared across workspaces per domain for a day; it holds only public store data. */
