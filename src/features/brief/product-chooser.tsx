@@ -5,11 +5,13 @@ import { failure, lost } from "@/core/errors";
 import { priceTag } from "@/features/composer/layers";
 import { chooseProduct } from "./actions";
 import type { Candidate } from "./candidate";
+import { useLocked } from "./lock";
 
 export function ProductChooser({ campaignId, products, selected, recommended }: { campaignId: string; products: Candidate[]; selected: string | null; recommended: string | null }) {
   const [current, setCurrent] = useOptimistic(selected);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const locked = useLocked(pending);
   const chosen = products.find((p) => p.id === current);
   return (
     <div className="space-y-3">
@@ -21,7 +23,7 @@ export function ProductChooser({ campaignId, products, selected, recommended }: 
             <button
               key={p.id}
               aria-pressed={on}
-              disabled={pending}
+              disabled={pending || locked}
               onClick={() =>
                 start(async () => {
                   setCurrent(p.id);

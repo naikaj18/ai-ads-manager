@@ -1,19 +1,22 @@
 "use client";
 import { Pencil, Sparkles } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useOptimistic, useState, useTransition } from "react";
 import { failure, lost } from "@/core/errors";
-import type { Brief, Line } from ".";
-import { editAngle, rewriteWords } from "./actions";
+import type { Brief, Line, Other } from ".";
+import { chooseAngle, editAngle, rewriteWords } from "./actions";
+import { useLocked } from "./lock";
 
 const field = "w-full rounded-lg border border-line bg-paper px-3 py-2 outline-none focus:border-ink";
 
-/** The campaign's message. The marketer can rewrite its words before anything is made. */
-export function AngleCard({ campaignId, angle: a }: { campaignId: string; angle: Brief["angles"][number] }) {
+/** The campaign's message. The marketer can rewrite its words, or advertise another reason to buy, before anything is made. */
+export function AngleCard({ campaignId, angle: a, others }: { campaignId: string; angle: Brief["angles"][number]; others: Other[] }) {
   const [editing, setEditing] = useState(false);
   const [words, setWords] = useState({ headline: a.headline, description: a.description, cta: a.cta });
   const [rewriting, setRewriting] = useState<Line | null>(null);
+  const [choosing, setChoosing] = useOptimistic<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const off = useLocked(pending || !!rewriting) || pending || !!rewriting;
 
   const open = () => {
     setWords({ headline: a.headline, description: a.description, cta: a.cta });
@@ -26,6 +29,13 @@ export function AngleCard({ campaignId, angle: a }: { campaignId: string; angle:
       const error = failure(await editAngle(campaignId, 0, words).catch(lost));
       setError(error && `Couldn't save: ${error}`);
       if (!error) setEditing(false);
+    });
+
+  const choose = (reason: string) =>
+    start(async () => {
+      setChoosing(reason);
+      const error = failure(await chooseAngle(campaignId, reason).catch(lost));
+      setError(error && `Couldn't write that message: ${error}`);
     });
 
   const rewrite = async (line: Line) => {
@@ -43,7 +53,7 @@ export function AngleCard({ campaignId, angle: a }: { campaignId: string; angle:
       <button
         type="button"
         onClick={() => rewrite(line)}
-        disabled={!!rewriting || pending}
+        disabled={off}
         aria-label={`Write a new ${line} with AI`}
         className="flex items-center gap-1 text-xs text-subtle hover:text-ink disabled:opacity-60"
       >
@@ -57,7 +67,7 @@ export function AngleCard({ campaignId, angle: a }: { campaignId: string; angle:
     <div className="flex max-w-2xl flex-col gap-3 rounded-2xl border border-line bg-card p-5">
       <div className="flex items-center justify-end">
         {!editing && (
-          <button onClick={open} className="flex items-center gap-1 text-sm text-subtle hover:text-ink">
+          <button onClick={open} disabled={off} className="flex items-center gap-1 text-sm text-subtle hover:text-ink">
             Edit <Pencil className="size-3.5" aria-hidden />
           </button>
         )}
@@ -82,7 +92,7 @@ export function AngleCard({ campaignId, angle: a }: { campaignId: string; angle:
           </label>
           {error && <p className="text-red-700">{error}</p>}
           <div className="flex gap-2">
-            <button disabled={pending || !!rewriting} className="rounded-full bg-ink px-4 py-2 text-paper hover:bg-black disabled:opacity-60">
+            <button disabled={off} className="rounded-full bg-ink px-4 py-2 text-paper hover:bg-black disabled:opacity-60">
               {pending ? "Saving…" : "Save"}
             </button>
             <button type="button" onClick={() => setEditing(false)} className="rounded-full border border-line px-4 py-2 hover:border-ink">
@@ -97,6 +107,24 @@ export function AngleCard({ campaignId, angle: a }: { campaignId: string; angle:
             {a.description} <span className="ml-1 whitespace-nowrap rounded-full border border-line px-2 py-0.5 text-xs">{a.cta}</span>
           </p>
           <p className="mt-auto text-sm text-subtle">{a.hypothesis}</p>
+          <div className="space-y-2 border-t border-line pt-3 text-sm">
+            <p className="text-subtle">Advertise something else</p>
+            <div className="flex flex-wrap gap-2">
+              {others.map((o) => (
+                <button key={o.name} onClick={() => choose(o.name)} disabled={off} className="rounded-full border border-line px-3 py-1 hover:border-ink disabled:opacity-60">
+                  {o.name} <span className="text-subtle">· {o.tagline}</span>
+                </button>
+              ))}
+            </div>
+            <form action={(f) => choose(String(f.get("reason") ?? ""))} className="flex gap-2">
+              <input name="reason" required minLength={2} maxLength={80} placeholder="Or your own, e.g. warm without the bulk" aria-label="Your own reason to buy" className={field} />
+              <button disabled={off} className="shrink-0 rounded-full border border-line px-4 py-2 hover:border-ink disabled:opacity-60">
+                Write it
+              </button>
+            </form>
+            {choosing && <p className="text-subtle">Writing a message about “{choosing}”…</p>}
+            {error && <p className="text-red-700">{error}</p>}
+          </div>
         </>
       )}
     </div>
