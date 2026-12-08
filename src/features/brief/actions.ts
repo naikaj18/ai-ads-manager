@@ -3,14 +3,14 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { track } from "@/adapters/db/events";
-import { db, saved } from "@/adapters/db/server";
+import { db, saved, type Db } from "@/adapters/db/server";
 import { guard } from "@/adapters/guard";
 import type { Json } from "@/adapters/db/types";
 import { upcomingMoment } from "@/core/season";
 import { findHero } from "@/features/image/hero";
 import { editKit } from "@/features/research/kit-edit";
 import { createAds } from "@/features/studio/generate";
-import { anglesFor, draftCampaign, rewriteLine, sameType, withSeason, writeBrief, type Brief, type Line } from ".";
+import { anglesFor, draftCampaign, messageFor, rewriteLine, sameType, withSeason, writeBrief, type Brief, type Line } from ".";
 import { PAGE, toCandidate } from "./candidate";
 
 const id = z.string().uuid();
@@ -47,7 +47,7 @@ export async function chooseProduct(campaignId: string, productId: string) {
     const next: Brief = {
       ...brief,
       candidates: brief.candidates.includes(p.id) ? brief.candidates : [...brief.candidates, p.id],
-      ...(rewritten && { angles: rewritten.angles, note: rewritten.note }),
+      ...(rewritten && { angles: rewritten.angles, note: rewritten.note, others: rewritten.others }),
     };
     saved(await supabase.from("campaigns").update({ product_id: p.id, brief: next as unknown as NonNullable<Json> }).eq("id", campaign.id));
     await track(supabase, "product_chosen", { campaignId, suggested: brief.candidates.includes(p.id), rewritten: !!rewritten });
@@ -88,6 +88,27 @@ const AngleEdit = z.object({
   cta: z.string().trim().min(2).max(24),
 });
 
+const heroOf = async (supabase: Db, productId: string | null) =>
+  productId ? (await supabase.from("products").select("title, product_type").eq("id", productId).single()).data : null;
+
+/**
+ * "Advertise something else": one of the agent's other reasons to buy, or the marketer's own, becomes the message.
+ * The one it replaces joins the others, so the marketer can go back.
+ */
+export async function chooseAngle(campaignId: string, reason: string) {
+  return guard(async () => {
+    const { supabase, campaign } = await draft(campaignId);
+    const brief = campaign.brief as unknown as Brief;
+    const want = z.string().trim().min(2).max(80).parse(reason);
+    const { angle, note } = await messageFor(campaign.brands.kit, withSeason(campaign.direction, brief.moment), await heroOf(supabase, campaign.product_id), want);
+    const was = brief.angles[0];
+    const others = [{ name: was.name, tagline: was.tagline }, ...(brief.others ?? []).filter((o) => o.name !== want)].slice(0, 4);
+    saved(await supabase.from("campaigns").update({ brief: { ...brief, angles: [angle], note, others } as unknown as NonNullable<Json> }).eq("id", campaign.id));
+    await track(supabase, "angle_chosen", { campaignId, suggested: !!brief.others?.some((o) => o.name === want) });
+    refresh();
+  });
+}
+
 const Words = z.object({ headline: z.string().max(60), description: z.string().max(90), cta: z.string().max(24) });
 
 /** "Rewrite" while editing the message: the agent writes a new headline or description. Nothing is saved until the marketer saves. */
@@ -95,7 +116,7 @@ export async function rewriteWords(campaignId: string, line: Line, words: z.infe
   return guard(async () => {
     const { supabase, campaign } = await draft(campaignId);
     const brief = campaign.brief as unknown as Brief;
-    const { data: p } = campaign.product_id ? await supabase.from("products").select("title, product_type").eq("id", campaign.product_id).single() : { data: null };
+    const p = await heroOf(supabase, campaign.product_id);
     const text = await rewriteLine(campaign.brands.kit, withSeason(campaign.direction, brief.moment), brief.angles[0], p, z.enum(["headline", "description"]).parse(line), Words.parse(words));
     await track(supabase, "line_rewritten", { campaignId, line });
     return text;
@@ -135,8 +156,8 @@ export async function setSeason(campaignId: string, on: boolean, offer: string) 
       if (on && !ahead) throw new Error("No seasonal moment is coming up.");
       const moment = ahead ? { name: ahead.name, date: ahead.date, offer: deal } : undefined;
       const { data: p } = campaign.product_id ? await supabase.from("products").select(PRODUCT).eq("id", campaign.product_id).single() : { data: null };
-      const { angles, note } = await anglesFor(campaign.brands.kit, withSeason(campaign.direction, moment), p);
-      next = { ...next, moment, angles, note };
+      const { angles, note, others } = await anglesFor(campaign.brands.kit, withSeason(campaign.direction, moment), p);
+      next = { ...next, moment, angles, note, others };
     }
     const { error } = await supabase.from("campaigns").update({ brief: next as unknown as NonNullable<Json> }).eq("id", campaign.id);
     if (error) throw new Error(error.message);

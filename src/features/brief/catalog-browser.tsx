@@ -7,6 +7,7 @@ import { failure, lost } from "@/core/errors";
 import { priceTag } from "@/features/composer/layers";
 import { browseProducts, chooseProduct } from "./actions";
 import { PAGE, type Candidate } from "./candidate";
+import { useLocked } from "./lock";
 
 /** Shopify's image CDN serves a small copy for a thumbnail. */
 const thumb = (src: string) => (/cdn\.shopify\.com|\/cdn\/shop\//.test(src) ? `${src}${src.includes("?") ? "&" : "?"}width=360` : src);
@@ -27,6 +28,7 @@ export function CatalogBrowser({ brandId, campaignId, types }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [choosing, start] = useTransition();
+  const locked = useLocked(choosing);
   const total = types.reduce((n, [, count]) => n + count, 0);
 
   useEffect(() => {
@@ -57,7 +59,7 @@ export function CatalogBrowser({ brandId, campaignId, types }: Props) {
 
   return (
     <Dialog open={open} onOpenChange={(o) => !choosing && setOpen(o)}>
-      <DialogTrigger className="rounded-full border border-line bg-card px-4 py-2 text-sm font-medium transition hover:border-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none">
+      <DialogTrigger disabled={locked} className="rounded-full border border-line bg-card px-4 py-2 text-sm font-medium transition hover:border-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none">
         Browse all {total.toLocaleString("en-US")} products
       </DialogTrigger>
       <DialogContent className="flex max-h-[90dvh] flex-col gap-5 sm:max-w-4xl">

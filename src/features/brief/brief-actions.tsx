@@ -3,6 +3,7 @@ import { ArrowUpRight } from "lucide-react";
 import { useState, useTransition } from "react";
 import { failure, lost } from "@/core/errors";
 import { adjustDirection, approveBrief } from "./actions";
+import { useLocked } from "./lock";
 
 export function BriefActions({ campaignId }: { campaignId: string }) {
   const [adjusting, setAdjusting] = useState(false);
@@ -10,7 +11,8 @@ export function BriefActions({ campaignId }: { campaignId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [rewriting, startRewrite] = useTransition();
   const [creating, startCreate] = useTransition();
-  const busy = rewriting || creating;
+  const locked = useLocked(rewriting || creating);
+  const busy = rewriting || creating || locked;
 
   const rewrite = () =>
     startRewrite(async () => {
@@ -53,7 +55,7 @@ export function BriefActions({ campaignId }: { campaignId: string }) {
           }
           className="flex items-center gap-2 rounded-full bg-ink px-6 py-3 font-medium text-white hover:bg-black disabled:opacity-60"
         >
-          {creating ? "Starting your campaign…" : "Generate 3 ads"} <ArrowUpRight className="size-4" aria-hidden />
+          {creating ? "Starting your campaign…" : locked ? "Updating the brief…" : "Generate 3 ads"} <ArrowUpRight className="size-4" aria-hidden />
         </button>
       </div>
     </div>

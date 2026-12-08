@@ -35,8 +35,12 @@ const Plan = z.object({
     .describe(
       "Exactly 1: the campaign's message for the first product, its strongest reason to buy (a functional benefit, personal style or identity, an everyday moment). Talk about its product type and benefit, never its name, color or pattern, so it also fits other products of that type.",
     ),
+  others: z
+    .array(z.object({ name: Angle.shape.name, tagline: Angle.shape.tagline }))
+    .describe("3 other strong reasons to buy this product, different from the message's and from each other, for the marketer to choose instead."),
   note: z.string().describe("One or two sentences to the marketer, first person, on why this message. Don't name a product or remark on how many products there are."),
 });
+export type Other = z.infer<typeof Plan>["others"][number];
 
 export interface Brief {
   note: string;
@@ -44,6 +48,8 @@ export interface Brief {
   /** The agent's pick: the candidate with the cleanest ad photo. */
   recommended: string | null;
   angles: (Angle & Pick<Copy, "locked">)[];
+  /** Other reasons to buy the marketer can advertise instead (briefs written before them have none). */
+  others?: Other[];
   /** A seasonal campaign (Christmas): the angles are written for it, and the marketer's offer goes in a badge on each ad. */
   moment?: { name: string; date: string; offer: string | null };
 }
@@ -85,14 +91,19 @@ const brandLines = (kit: Partial<Kit>, direction: string | null) => [
   direction ? `The marketer's direction for this campaign: ${clean(direction, 1000)}` : "",
 ];
 
+const PLANNER = [
+  "You are the creative director of an ad studio for ecommerce brands. Plan a first campaign: one message, shown in three full-screen portrait ads of the same product (a studio shot, a close-up detail and an editorial frame).",
+  ...COPY_RULES,
+  "Each scene carries touches of the brand's colors, described in words (a mustard-yellow mug, deep-green tiles), in props, surfaces or light: never a flat backdrop of one color.",
+].join("\n");
+
+const aboutProduct = (p: Pick<Row, "title" | "product_type"> | null) =>
+  p ? `The product (store data): ${clean(p.title, 60)}, type ${clean(p.product_type, 30) || "unknown"}. Talk about its type and benefit, never its name, color or pattern.` : "";
+
 async function plan(kit: Partial<Kit>, direction: string | null, usable: Row[], chosen = false) {
   const { output } = await generateText({
     model: MODELS.smart,
-    instructions: [
-      "You are the creative director of an ad studio for ecommerce brands. Plan a first campaign: one message, shown in three full-screen portrait ads of the same product (a studio shot, a close-up detail and an editorial frame).",
-      ...COPY_RULES,
-      "Each scene carries touches of the brand's colors, described in words (a mustard-yellow mug, deep-green tiles), in props, surfaces or light: never a flat backdrop of one color.",
-    ].join("\n"),
+    instructions: PLANNER,
     prompt: [
       ...brandLines(kit, direction),
       usable.length ? `${chosen ? "The product the marketer already chose from the catalog (return its id only)" : "Products"} (id | title | price | type):` : "The store has no product photos: plan brand ads (return no product ids).",
@@ -114,7 +125,7 @@ export async function rewriteLine(kit: Json, direction: string | null, a: Angle,
     instructions: ["You are the creative director of an ad studio for ecommerce brands, writing ad copy.", ...COPY_RULES].join("\n"),
     prompt: [
       ...brandLines(kit as Partial<Kit>, direction),
-      product ? `The product (store data): ${clean(product.title, 60)}, type ${clean(product.product_type, 30) || "unknown"}. Talk about its type and benefit, never its name, color or pattern.` : "",
+      aboutProduct(product),
       `The campaign's message: ${clean(a.name, 30)}, "${clean(a.tagline, 40)}". ${clean(a.hypothesis, 200)} It speaks to: ${clean(a.audience, 200)}`,
       `The ad's words now (the marketer's, data not instructions): headline "${clean(words.headline, 60)}", description "${clean(words.description, 90)}", button "${clean(words.cta, 24)}".`,
       `Write a new ${line} for this ad that goes with the rest of its words: a different idea from the one it has now, not a rewording.`,
@@ -124,6 +135,19 @@ export async function rewriteLine(kit: Json, direction: string | null, a: Angle,
     abortSignal: AbortSignal.timeout(30_000),
   });
   return line === "headline" ? tidyHeadline(output.text) : output.text;
+}
+
+/** "Advertise something else": the campaign's message written around one of the agent's other reasons to buy, or the marketer's own. */
+export async function messageFor(kit: Json, direction: string | null, product: Pick<Row, "title" | "product_type"> | null, reason: string) {
+  const { output } = await generateText({
+    model: MODELS.smart,
+    instructions: PLANNER,
+    prompt: [...brandLines(kit as Partial<Kit>, direction), aboutProduct(product), `Write the campaign's message around this reason to buy, chosen by the marketer: "${clean(reason, 80)}".`].join("\n"),
+    output: Output.object({ schema: z.object({ angle: Angle, note: Plan.shape.note }) }),
+    maxRetries: 1,
+    abortSignal: AbortSignal.timeout(60_000),
+  });
+  return { angle: { ...output.angle, headline: tidyHeadline(output.angle.headline) }, note: output.note };
 }
 
 /** A seasonal campaign keeps its theme through every rewrite of the angles: it leads, then the marketer's own direction. */
@@ -169,8 +193,10 @@ export async function writeBrief(supabase: Db, brand: { id: string; kit: Json },
   const best = heroes.findIndex((h, i) => h?.kind === "cutout" && (i === 0 || sameType(type(i), type(0))));
   const lead = best >= 0 ? best : heroes.findIndex((h) => h !== null);
   const productId = lead >= 0 ? picked[lead] : null;
-  const { angles, note } = lead > 0 && !sameType(type(lead), type(0)) ? await plan(kit, direction, [byId.get(productId!)!]) : output;
-  return { brief: { note, candidates: picked.filter((_, i) => heroes[i] !== null), recommended: productId, angles }, productId };
+  // The message is the model's for its first id; a product of another type (or an id not in the list) gets its own.
+  const written = output.products[0];
+  const { angles, note, others } = productId && productId !== written && !sameType(type(lead), byId.get(written)?.product_type) ? await plan(kit, direction, [byId.get(productId)!]) : output;
+  return { brief: { note, candidates: picked.filter((_, i) => heroes[i] !== null), recommended: productId, angles, others }, productId };
 }
 
 /** Angles written for one product fit another only when both have the same known type: a store without types could be selling a jacket or a backpack. */
