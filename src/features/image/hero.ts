@@ -64,10 +64,9 @@ async function pickBest(photos: Buffer[]) {
 export async function findHero(supabase: Db, product: { id: string; workspace_id: string; images: Json; url: string | null }): Promise<Hero | null> {
   let photos = await fetchAll((product.images as ProductImage[]).map((i) => i.src));
   const widths = await Promise.all(photos.map(async (p) => (await sharp(p.buf).metadata()).width ?? 0));
-  if (product.url && Math.max(0, ...widths) < SHARP_WIDTH) {
-    const larger = await gallery(product.url);
-    if (larger.length) photos = larger;
-  }
+  // A store without a product feed lists one thumbnail: the product page's photos replace it, kept for Detail's close-ups too.
+  const larger = product.url && Math.max(0, ...widths) < SHARP_WIDTH ? await gallery(product.url) : [];
+  if (larger.length) photos = larger;
   if (!photos.length) return null;
   const clean = (await Promise.all(photos.map(async (p) => ((await isPackshot(p.buf).catch(() => false)) ? p : null)))).filter((p) => p !== null);
   const whole = (await Promise.all(clean.map(async (p) => ((await isWhole(p.buf).catch(() => false)) ? p : null)))).filter((p) => p !== null);
@@ -78,6 +77,9 @@ export async function findHero(supabase: Db, product: { id: string; workspace_id
     : await sharp(best.buf).resize({ width: 900, withoutEnlargement: true }).png().toBuffer();
   const hero: Hero = { src: best.src, kind: clean.length ? "cutout" : "card", bleed: clean.length > 0 && !whole.length, path: `${product.workspace_id}/products/${product.id}/hero-${Date.now().toString(36)}.png` };
   await put(supabase, hero.path, png);
-  await supabase.from("products").update({ hero: hero as unknown as Json }).eq("id", product.id);
+  await supabase
+    .from("products")
+    .update({ hero: hero as unknown as Json, ...(larger.length && { images: larger.map(({ src }) => ({ src })) }) })
+    .eq("id", product.id);
   return hero;
 }
