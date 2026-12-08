@@ -20,7 +20,7 @@ async function Start({ searchParams }: { searchParams: PageProps<"/">["searchPar
 
 const STEPS = [
   { color: "pink", title: "Discover", text: "Ploy reads your store: logo, colors, fonts, voice, offers and every product." },
-  { color: "yellow", title: "Create", text: "Three angles, three ads, built on your real product photos with scenes painted around them." },
+  { color: "yellow", title: "Create", text: "One message, three ads: studio, detail and editorial, built on your real product photos." },
   { color: "blue", title: "Refine", text: "Say what to change or move things by hand. Approve and download when it's right." },
 ] as const;
 

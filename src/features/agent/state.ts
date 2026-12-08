@@ -24,7 +24,8 @@ export async function describe(supabase: Db, c: Campaign) {
       const versions = [...a.variants].sort((x, y) => y.created_at.localeCompare(x.created_at));
       const copy = (versions[0]?.layers as unknown as Layers | undefined)?.copy;
       const state = `${versions[0]?.status ?? "none"}, ${versions.length} version(s)${versions.some((v) => v.approved_at) ? ", approved" : ""}`;
-      return `- Ad ${i + 1} ${a.id} | ${clean(angle.name, 30)} | "${clean(copy?.headline, 60)}" / "${clean(copy?.description, 80)}" / "${clean(copy?.cta, 30)}" | ${state}`;
+      const composition = (versions[0]?.layers as unknown as Layers | undefined)?.composition;
+      return `- Ad ${i + 1} ${a.id} | ${composition ? `${composition} composition` : clean(angle.name, 30)} | "${clean(copy?.headline, 60)}" / "${clean(copy?.description, 80)}" / "${clean(copy?.cta, 30)}" | ${state}`;
     }),
   ].join("\n");
 }

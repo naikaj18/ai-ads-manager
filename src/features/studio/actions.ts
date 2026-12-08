@@ -21,7 +21,9 @@ const Refinement = z.object({
     .object({ now: z.string().trim().min(1).max(16), was: z.string().trim().max(16).nullable() })
     .nullable()
     .optional(),
-  look: z.enum(["scene", "plain", "photo"]).optional(),
+  look: z.enum(["scene", "plain"]).optional(),
+  backdrop: z.enum(["studio", "aura", "deep", "bold"]).optional(),
+  card: z.enum(["cutout", "print", "tilted", "fan"]).optional(),
   format: z.enum(["interstitial", "story", "feed", "landscape"]).optional(),
   place: z
     .object({
@@ -66,11 +68,13 @@ export async function layoutOf(variantId: string) {
     const { data: v } = await supabase.from("variants").select("layers, background_path").eq("id", id.parse(variantId)).eq("status", "ready").maybeSingle();
     if (!v?.background_path) throw new Error("This version isn't ready.");
     const l = v.layers as unknown as Layers;
+    // The product layer: the cut-out, or the store's photos as prints.
+    const product = l.product && (l.background.prints ?? l.product.path);
     const [urls, drawn] = await Promise.all([
-      signedUrls(supabase, [v.background_path, ...(l.product ? [l.product.path] : []), ...(l.logo.path ? [l.logo.path] : [])]),
+      signedUrls(supabase, [v.background_path, ...(product ? [product] : []), ...(l.logo.path ? [l.logo.path] : [])]),
       drawnOf(supabase, l, v.background_path),
     ]);
-    return { layers: { ...l, drawn }, background: urls.get(v.background_path)!, product: l.product ? (urls.get(l.product.path) ?? null) : null, logo: l.logo.path ? (urls.get(l.logo.path) ?? null) : null };
+    return { layers: { ...l, drawn }, background: urls.get(v.background_path)!, product: product ? (urls.get(product) ?? null) : null, logo: l.logo.path ? (urls.get(l.logo.path) ?? null) : null };
   });
 }
 

@@ -1,5 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { blurOf, CARD_BLUR, fitsScene, focusOf, FRAMES, headlineSize, offerBadge, planLayers, priceTag, productBox, SCENE_BLUR, textBottom, tidyHeadline, type Layers } from "./layers";
+import {
+  blurOf,
+  CARD_BLUR,
+  COMPOSITIONS,
+  copyBlock,
+  fitsScene,
+  focusOf,
+  frameOf,
+  FRAMES,
+  headlineSize,
+  offerBadge,
+  planLayers,
+  priceTag,
+  productBox,
+  SCENE_BLUR,
+  textBottom,
+  tidyHeadline,
+  type Composition,
+  type Layers,
+} from "./layers";
 
 describe("priceTag", () => {
   it("shows the was-price only for a real discount", () => {
@@ -97,9 +116,10 @@ describe("blurOf and focusOf", () => {
   const scene = { background: { prompt: "", path: "s", color: "#fff", look: "scene" as const, grounded: true }, product } as Layers;
   const box = { left: 100, top: 800, width: 400, height: 600 };
 
-  it("blurs a scene by default, a framed photo more, a brand-color ad never, and the marketer's value wins", () => {
+  it("blurs a scene by default, a framed photo or prints more, a brand-color ad never, and the marketer's value wins", () => {
     expect(blurOf(scene)).toBe(SCENE_BLUR);
     expect(blurOf({ ...scene, product: { ...product, kind: "card" } })).toBe(CARD_BLUR);
+    expect(blurOf({ ...scene, background: { ...scene.background, card: "fan" } })).toBe(CARD_BLUR);
     expect(blurOf({ ...scene, background: { ...scene.background, look: "plain" } })).toBe(0);
     expect(blurOf({ ...scene, background: { ...scene.background, blur: 0 } })).toBe(0);
   });
@@ -108,6 +128,7 @@ describe("blurOf and focusOf", () => {
     expect(focusOf(scene, box)).toEqual({ cx: 300, cy: 1400, rx: 360, ry: 270 });
     expect(focusOf({ ...scene, product: { ...product, bleed: true } }, box)).toBeNull();
     expect(focusOf({ ...scene, product: { ...product, kind: "card" } }, box)).toBeNull();
+    expect(focusOf({ ...scene, background: { ...scene.background, card: "print" } }, box)).toBeNull();
   });
 });
 
@@ -115,10 +136,62 @@ describe("planLayers", () => {
   const copy = { headline: "Get a grip.", description: "", cta: "Shop", scene: "A desk" };
   const product = { price: 10, compare_at_price: null, currency: "USD", hero: { path: "p", kind: "cutout" as const } };
 
-  it("keeps the chosen look, but a brand ad has no store photo to show", () => {
-    expect(planLayers({}, copy, product, null, "photo").background.look).toBe("photo");
-    expect(planLayers({}, copy, null, null, "photo").background.look).toBe("scene");
-    expect(planLayers({}, copy, null, null, "plain").background.look).toBe("plain");
+  it("keeps the chosen look and product, on either look; a brand ad has no product to show", () => {
+    expect(planLayers({}, copy, product, null, "scene", "interstitial", 0, "fan").background).toMatchObject({ look: "scene", card: "fan" });
+    expect(planLayers({}, copy, product, null, "plain", "interstitial", 0, "print").background).toMatchObject({ look: "plain", card: "print" });
+    expect(planLayers({}, copy, null, null, "plain", "interstitial", 0, "print").background).not.toHaveProperty("card");
+  });
+
+  it("keeps the words the marketer typed in the brief locked, and none otherwise", () => {
+    const locked = { headline: true, description: false, cta: true };
+    expect(planLayers({}, { ...copy, locked }, product, null).locked).toEqual(locked);
+    expect(planLayers({}, copy, product, null).locked).toEqual({ headline: false, description: false, cta: false });
+  });
+
+  it("gives a campaign's three brand-color ads different backdrops, and an AI scene none", () => {
+    const made = [0, 1, 2].map((i) => planLayers({}, copy, product, null, "plain", "interstitial", i).background.backdrop);
+    expect(made).toEqual(["studio", "aura", "bold"]);
+    expect(planLayers({}, copy, product, null, "scene").background).not.toHaveProperty("backdrop");
+  });
+});
+
+describe("compositions", () => {
+  const product = { price: 10, compare_at_price: null, currency: "USD", hero: { path: "p", kind: "cutout" as const } };
+  const longest = { headline: "Made for every coffee run, commute and weekend away", description: "A supporting line that runs as long as the brief allows it.", cta: "Shop now", scene: "", offer: "20% off" };
+  const as = (composition: Composition, copy: Parameters<typeof planLayers>[1] = longest) => ({ ...planLayers({}, copy, product, null), composition });
+
+  it("keeps the copy clear of the photo or product and above the button row, at the longest copy, in every composition", () => {
+    for (const c of Object.keys(COMPOSITIONS) as Composition[]) {
+      const l = as(c);
+      const f = frameOf(l);
+      const copy = copyBlock(l);
+      const box = productBox({ ...l.product!, kind: f.photo ? "card" : "cutout" }, { width: 800, height: 1000 }, l.copy, f);
+      const [above, below] = box.top > copy.y ? [copy, { y: box.top }] : [box, copy];
+      expect("bottom" in above ? above.bottom : above.top + above.height).toBeLessThan(below.y);
+      expect(Math.max(copy.bottom, box.top + box.height)).toBeLessThan(f.cta.top);
+      expect(f.w).toBe(1080);
+      expect(f.h).toBe(1920);
+    }
+  });
+
+  it("puts Detail's and Editorial's prepared photo in its band or frame, the cut-out elsewhere", () => {
+    expect(productBox({ path: "p", kind: "card", scale: 1 }, { width: 10, height: 10 }, longest, frameOf({ composition: "detail" }))).toEqual({ left: 0, top: 740, width: 1080, height: 920 });
+    expect(productBox({ path: "p", kind: "card", scale: 1 }, { width: 10, height: 10 }, longest, frameOf({ composition: "editorial" })).left).toBe(frameOf({ composition: "editorial" }).margin);
+  });
+
+  it("floats Studio's product centered, and never runs a model cut off at the thighs under Spotlight's copy", () => {
+    const l = as("studio", { headline: "Short.", description: "", cta: "Shop now", scene: "" });
+    const f = frameOf(l);
+    const box = productBox({ path: "p", kind: "cutout", scale: 1 }, { width: 1000, height: 500 }, l.copy, f);
+    expect(Math.abs(box.top - (textBottom(l.copy, f) + 40) - (f.product.base - box.top - box.height))).toBeLessThanOrEqual(1);
+    const spot = productBox({ path: "p", kind: "cutout", scale: 1, bleed: true }, { width: 800, height: 1000 }, longest, frameOf({ composition: "spotlight" }));
+    expect(spot.top + spot.height).toBe(frameOf({ composition: "spotlight" }).product.base);
+  });
+
+  it("never blurs a composition's canvas unless the marketer asks", () => {
+    expect(blurOf(as("studio"))).toBe(0);
+    const l = as("studio");
+    expect(blurOf({ ...l, background: { ...l.background, blur: 6 } })).toBe(6);
   });
 });
 

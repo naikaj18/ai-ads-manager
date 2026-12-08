@@ -1,8 +1,9 @@
 import "server-only";
 import { generateText } from "ai";
-import sharp from "sharp";
+import sharp, { type Sharp } from "sharp";
 import { MODELS } from "@/adapters/llm";
-import type { Box, Frame } from "@/features/composer/layers";
+import { backdropSvg } from "@/features/composer/backdrop";
+import { frameOf, type Box, type Frame, type Layers } from "@/features/composer/layers";
 
 /** Where the headline and the product go in the frame. */
 const spots = (f: Frame) => (f.layout === "side" ? { copy: "The left part", product: "on the right" } : { copy: "The upper part", product: "in the middle" });
@@ -109,12 +110,28 @@ export async function paintAround(product: Buffer, box: Box, prompt: string, f: 
   });
 }
 
-/** The no-AI background: a soft gradient in the brand's background color. */
-export const plainBackground = (color: string, f: Frame) =>
-  sharp(
-    Buffer.from(
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${f.w}" height="${f.h}"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity="0.55"/><stop offset="1" stop-color="${color}"/></linearGradient></defs><rect width="100%" height="100%" fill="#ffffff"/><rect width="100%" height="100%" fill="url(#g)"/></svg>`,
-    ),
-  )
+/** A fine grain over a flat or soft backdrop, so it never bands and reads as paper. */
+const grained = async (base: Sharp, f: Frame) =>
+  base
+    .composite([
+      {
+        input: await sharp({ create: { width: f.w, height: f.h, channels: 3, background: "#808080", noise: { type: "gaussian", mean: 128, sigma: 4 } } }).greyscale().png().toBuffer(),
+        blend: "soft-light",
+      },
+    ])
     .png()
     .toBuffer();
+
+/** The no-AI background: the brand's backdrop. */
+export const plainBackground = (l: Layers) => grained(sharp(Buffer.from(backdropSvg(l))), frameOf(l));
+
+/** A composition's solid canvas; with upper, that color down to where the product stands. */
+export const canvas = (color: string, f: Frame, upper?: string) =>
+  grained(
+    sharp(
+      Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${f.w}" height="${f.h}"><rect width="100%" height="100%" fill="${color}"/>${upper ? `<rect width="100%" height="${f.product.base}" fill="${upper}"/>` : ""}</svg>`,
+      ),
+    ),
+    f,
+  );

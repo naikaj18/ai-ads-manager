@@ -4,8 +4,9 @@ import satori from "satori";
 import sharp, { type OverlayOptions } from "sharp";
 import { luminance } from "@/core/color";
 import { plainBackground } from "@/features/image/background";
+import { buttonOn } from "./backdrop";
 import { loadFont } from "./fonts";
-import { blurOf, copyBlock, FOCUS_SHARP, focusOf, frameOf, productBox, type Box, type Frame, type Layers } from "./layers";
+import { blurOf, copyBlock, FOCUS_SHARP, focusOf, frameOf, printed, productBox, type Box, type Frame, type Layers } from "./layers";
 import { Overlay } from "./overlay";
 
 /** Below this contrast with the ink, a pixel behind the copy is a problem (WCAG AA for body text). */
@@ -59,17 +60,19 @@ async function lums(img: Buffer, box: Box) {
   return out;
 }
 
-/** Layer 2, calculated: a tight contact shadow plus a soft ambient one for a cut-out; a soft drop shadow for a card. */
+/** Layer 2, calculated: a tight contact shadow plus a soft ambient one for a cut-out (only a faint one under a floating cut-out); a soft drop shadow for a card. */
 function shadow(kind: "cutout" | "card", b: Box, f: Frame) {
   const cx = b.left + b.width / 2;
   const base = b.top + b.height;
   const shapes =
-    kind === "cutout"
+    kind === "cutout" && f.float
+      ? `<ellipse cx="${cx}" cy="${base + b.height * 0.05}" rx="${b.width * 0.46}" ry="${b.height * 0.04}" opacity="0.2" filter="url(#soft)"/>`
+      : kind === "cutout"
       ? `<ellipse cx="${cx}" cy="${base - 4}" rx="${b.width * 0.62}" ry="${b.height * 0.07}" opacity="0.32" filter="url(#soft)"/>
          <ellipse cx="${cx}" cy="${base - 2}" rx="${b.width * 0.44}" ry="${b.height * 0.022}" opacity="0.6" filter="url(#tight)"/>`
       : `<rect x="${b.left + 10}" y="${b.top + 28}" width="${b.width - 20}" height="${b.height}" rx="36" opacity="0.35" filter="url(#soft)"/>`;
   return Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${f.w}" height="${f.h}"><defs><filter id="soft"><feGaussianBlur stdDeviation="34"/></filter><filter id="tight"><feGaussianBlur stdDeviation="9"/></filter></defs><g fill="black">${shapes}</g></svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${f.w}" height="${f.h}"><defs><filter id="soft" filterUnits="userSpaceOnUse" x="0" y="0" width="${f.w}" height="${f.h}"><feGaussianBlur stdDeviation="34"/></filter><filter id="tight" filterUnits="userSpaceOnUse" x="0" y="0" width="${f.w}" height="${f.h}"><feGaussianBlur stdDeviation="9"/></filter></defs><g fill="black">${shapes}</g></svg>`,
   );
 }
 
@@ -102,12 +105,14 @@ const scrim = (dark: boolean, f: Frame, end: number) => {
  */
 export async function render(l: Layers, a: { background: Buffer; product: Buffer | null; logo: Buffer | null }) {
   const f = frameOf(l);
-  // The store-photo look: the photo is the card. A lifestyle photo, blurred, is its own backdrop; a packshot sits on the brand color.
+  // The store-photo look (versions made before prints): the photo is the card. A lifestyle photo, blurred, is its own
+  // backdrop; a packshot, or its prints, sit on the brand backdrop. Prints carry their own frame and shadow.
   const photo = l.background.look === "photo";
-  const kind = photo ? "card" : l.product?.kind;
+  const prints = printed(l);
+  const kind = photo || prints ? "card" : l.product?.kind;
   const bleed = kind === "cutout" && !!l.product?.bleed;
   const productImage = photo ? a.background : a.product;
-  const backdrop = photo && l.product?.kind === "cutout" ? await plainBackground(l.background.color, f) : a.background;
+  const backdrop = photo && (prints || l.product?.kind === "cutout") ? await plainBackground(l) : a.background;
   const scene = await sharp(backdrop).resize(f.w, f.h, { fit: "cover" }).png().toBuffer();
   const size = productImage && (await sharp(productImage).metadata());
   const box = l.product && kind && size ? (l.place?.product ?? l.product.box ?? productBox({ ...l.product, kind }, { width: size.width ?? 1, height: size.height ?? 1 }, l.copy, f)) : null;
@@ -134,8 +139,8 @@ export async function render(l: Layers, a: { background: Buffer; product: Buffer
   if (kind && productImage && box) {
     const img = await sharp(productImage).resize(box.width, box.height).png().toBuffer();
     // A grounded scene already has the product's real shadow.
-    if (!l.background.grounded && !bleed) out.push({ input: shadow(kind, box, f) });
-    out.push({ input: kind === "card" ? await rounded(img, box.width, box.height) : img, left: box.left, top: box.top });
+    if (!l.background.grounded && !bleed && !prints) out.push({ input: shadow(kind, box, f) });
+    out.push({ input: kind === "card" && !prints ? await rounded(img, box.width, box.height) : img, left: box.left, top: box.top });
   }
 
   const brand = l.place?.logo ?? { x: f.margin - 8, y: f.logo.top, scale: 1 };
@@ -144,12 +149,13 @@ export async function render(l: Layers, a: { background: Buffer; product: Buffer
   const logoInfo = logo && { src: `data:image/png;base64,${logo.toString("base64")}`, width: (await sharp(logo).metadata()).width ?? 200 };
   // The area around the logo decides its backing.
   const area = within({ left: brand.x - 16, top: brand.y - 16, width: (440 * logoH) / 64, height: logoH + 46 }, f);
-  const areaLum = await regionLum(bg, area);
+  // Measured under the wash behind the copy, which reaches up behind the logo.
+  const areaLum = await regionLum(out.length ? await sharp(bg).composite(out).png().toBuffer() : bg, area);
   const plate = (logo && (await logoPlate(logo, areaLum))) || null;
   const logoInk = l.style.logoInk ?? (contrast(areaLum, 1) > contrast(areaLum, 0) ? "#ffffff" : "#141414");
 
   const [heading, body] = await Promise.all([loadFont(l.style.heading, 800), loadFont(l.style.body, 600)]);
-  const overlay = <Overlay l={l} f={f} ink={ink} logoInk={logoInk} logo={logoInfo || null} plate={plate} fonts={{ heading: "Heading", body: "Body" }} />;
+  const overlay = <Overlay l={{ ...l, style: buttonOn(l) }} f={f} ink={ink} logoInk={logoInk} logo={logoInfo || null} plate={plate} fonts={{ heading: "Heading", body: "Body" }} />;
   const svg = await satori(overlay, {
     width: f.w,
     height: f.h,

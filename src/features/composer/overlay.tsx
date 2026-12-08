@@ -22,7 +22,8 @@ interface Props {
  * component draws the PNG (Satori) and the editor's preview (the browser).
  */
 export function Overlay({ l, f, ink, logoInk, logo, plate, fonts, bind }: Props) {
-  const side = f.layout === "side";
+  const center = f.align === "center";
+  const start = f.layout === "side" || f.align === "start";
   const brand = l.place?.logo ?? { x: f.margin - 8, y: f.logo.top, scale: 1 };
   const logoH = Math.round(f.logo.h * brand.scale);
   const c = copyBlock(l);
@@ -47,18 +48,19 @@ export function Overlay({ l, f, ink, logoInk, logo, plate, fonts, bind }: Props)
         }}
       >
         {logo ? (
+          // The style too: the editor's page CSS sets img height to auto, which would show the file at its own size.
           // eslint-disable-next-line jsx-a11y/alt-text -- drawn by Satori, or a preview of that drawing
-          <img src={logo.src} width={logo.width} height={logoH} />
+          <img src={logo.src} width={logo.width} height={logoH} style={{ height: logoH, width: logo.width ?? "auto" }} />
         ) : (
           <span style={{ fontFamily: fonts.heading, fontWeight: 800, fontSize: Math.round(logoH * 0.69), color: logoInk }}>{l.logo.name}</span>
         )}
       </div>
-      <div {...bind?.("copy")} style={{ position: "absolute", left: c.x, top: c.y, width: c.width, display: "flex", flexDirection: "column", color: ink }}>
+      <div {...bind?.("copy")} style={{ position: "absolute", left: c.x, top: c.y, width: c.width, display: "flex", flexDirection: "column", alignItems: center ? "center" : undefined, textAlign: center ? "center" : undefined, color: ink }}>
         {l.copy.offer && (
           <div
             style={{
               display: "flex",
-              alignSelf: "flex-start",
+              alignSelf: center ? "center" : "flex-start",
               alignItems: "center",
               height: badge.height * c.scale,
               marginBottom: badge.gap * c.scale,
@@ -110,13 +112,13 @@ export function Overlay({ l, f, ink, logoInk, logo, plate, fonts, bind }: Props)
         {...bind?.("cta")}
         style={{
           position: "absolute",
-          left: cta?.x ?? (side ? f.margin : 0),
+          left: cta?.x ?? (start ? f.margin : 0),
           top: cta?.y ?? f.cta.top,
-          width: cta ? undefined : side ? f.textW : f.w,
+          width: cta ? undefined : start ? f.textW : f.w,
           display: "flex",
           flexDirection: f.cta.row ? "row" : "column",
           alignItems: "center",
-          justifyContent: side || cta ? "flex-start" : "center",
+          justifyContent: start || cta ? "flex-start" : "center",
           gap: f.cta.row ? Math.round(h * 0.3) : 26 * s,
         }}
       >

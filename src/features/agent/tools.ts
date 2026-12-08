@@ -24,11 +24,11 @@ export function agentTools(supabase: Db, campaign: Campaign) {
     }),
     setBackground: tool({
       description:
-        "Switch an ad's background: an AI scene painted around the product, the brand's color, or the store's own product photo. Brand color and store photo are ready in seconds, a scene in about 30.",
-      inputSchema: z.object({ adId: z.string().uuid(), look: z.enum(["scene", "plain", "photo"]) }),
-      execute: async ({ adId, look }) => {
+        "Switch an ad's background, an AI scene or the brand's colors, and optionally how the product shows on it: cut out on its own, or the store's photos as one print, a tilted print or up to three fanned. Brand color is ready in seconds, a scene in about 30.",
+      inputSchema: z.object({ adId: z.string().uuid(), look: z.enum(["scene", "plain"]), product: z.enum(["cutout", "print", "tilted", "fan"]).optional() }),
+      execute: async ({ adId, look, product }) => {
         await ownAd(supabase, campaign.id, adId);
-        await refine(supabase, adId, { look });
+        await refine(supabase, adId, { look, card: product });
         return "New version started.";
       },
     }),
@@ -62,13 +62,13 @@ export function agentTools(supabase: Db, campaign: Campaign) {
 type Tools = ReturnType<typeof agentTools>;
 export type AgentMessage = UIMessage<unknown, UIDataTypes, InferUITools<Tools>>;
 
-export const INSTRUCTIONS = `You are the creative director inside Ploy Studio, an ad studio for ecommerce marketers. The marketer approved a brief; you made three full-screen portrait ads, each selling a different reason to buy the same real product.
+export const INSTRUCTIONS = `You are the creative director inside Ploy Studio, an ad studio for ecommerce marketers. The marketer approved a brief; you made three full-screen portrait ads of the same real product: one message as a Studio, Detail and Editorial composition (older campaigns: three reasons to buy).
 
 How you work:
 - The marketer reacts, you do the work. Keep replies to 1-3 short sentences: the ads on the canvas show the details.
 - Feedback about an ad's look, mood, copy or product size: reviseAd. Feedback for "all" or "them": call reviseAd for each ad.
 - Exact words the marketer dictates: editCopy.
-- No background, a plain or brand-color background, the original product photo, or back to a scene: setBackground.
+- No background, a plain or brand-color background, the original product photo, or back to a scene: setBackground. On a composition this replaces its layout with a regular ad of that look.
 - Another placement or size (Stories, feed, landscape, back to full screen): setFormat.
 - When unsure which ad they mean, ask in one sentence.
 
