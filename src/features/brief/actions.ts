@@ -6,6 +6,7 @@ import { track } from "@/adapters/db/events";
 import { db, saved, type Db } from "@/adapters/db/server";
 import { guard } from "@/adapters/guard";
 import type { Json } from "@/adapters/db/types";
+import type { ProductImage } from "@/core/catalog";
 import { upcomingMoment } from "@/core/season";
 import { findHero } from "@/features/image/hero";
 import { editKit } from "@/features/research/kit-edit";
@@ -51,6 +52,20 @@ export async function chooseProduct(campaignId: string, productId: string) {
     };
     saved(await supabase.from("campaigns").update({ product_id: p.id, brief: next as unknown as NonNullable<Json> }).eq("id", campaign.id));
     await track(supabase, "product_chosen", { campaignId, suggested: brief.candidates.includes(p.id), rewritten: !!rewritten });
+    refresh();
+  });
+}
+
+/** "Use this photo": one of the product's own store photos, picked by the marketer, becomes its ad photo. */
+export async function choosePhoto(campaignId: string, src: string) {
+  return guard(async () => {
+    const { supabase, campaign } = await draft(campaignId);
+    if (!campaign.product_id) throw new Error("Choose a product first.");
+    const { data: p, error } = await supabase.from("products").select(PRODUCT).eq("id", campaign.product_id).single();
+    if (error) throw new Error("Product not found.");
+    if (!(p.images as ProductImage[]).some((i) => i.src === src)) throw new Error("That isn't one of this product's photos.");
+    if (!(await findHero(supabase, p, src))) throw new Error("This photo couldn't be loaded. Pick another one.");
+    await track(supabase, "photo_chosen", { campaignId });
     refresh();
   });
 }

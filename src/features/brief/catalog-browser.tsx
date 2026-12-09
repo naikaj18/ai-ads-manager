@@ -6,11 +6,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { failure, lost } from "@/core/errors";
 import { priceTag } from "@/features/composer/layers";
 import { browseProducts, chooseProduct } from "./actions";
-import { PAGE, type Candidate } from "./candidate";
+import { PAGE, thumb, type Candidate } from "./candidate";
 import { useLocked } from "./lock";
-
-/** Shopify's image CDN serves a small copy for a thumbnail. */
-const thumb = (src: string) => (/cdn\.shopify\.com|\/cdn\/shop\//.test(src) ? `${src}${src.includes("?") ? "&" : "?"}width=360` : src);
 
 interface Props {
   brandId: string;
