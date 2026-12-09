@@ -14,12 +14,11 @@ export function agentTools(supabase: Db, campaign: Campaign) {
   return {
     reviseAd: tool({
       description:
-        "Make a new version of one ad from the marketer's feedback: look, copy or product size. Copy and size changes are ready in seconds; a new background takes about 20 seconds.",
+        "Make a new version of one ad from the marketer's feedback: look, copy or product size. Copy and size changes are ready in seconds; a new background takes about 20 seconds. Detail, Poster and Editorial have flat backgrounds: feedback that changes the background (a setting, props, a season) makes that ad an AI-scene ad of the store's photo. Returns the version's notes: tell the marketer only what they say.",
       inputSchema: z.object({ adId: z.string().uuid(), feedback: z.string().min(3).max(500) }),
       execute: async ({ adId, feedback }) => {
         await ownAd(supabase, campaign.id, adId);
-        await refine(supabase, adId, { feedback });
-        return "New version started.";
+        return `New version started. Its notes:\n${await refine(supabase, adId, { feedback })}`;
       },
     }),
     setBackground: tool({

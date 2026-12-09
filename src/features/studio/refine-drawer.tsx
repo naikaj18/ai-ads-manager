@@ -63,11 +63,11 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
     // Versions made before backdrops and prints show the first of each.
     const backdrop = text("backdrop") as Backdrop;
     const card = text("card") as Card;
-    // A composition fixes its background, product and format: those pickers aren't shown.
+    // A composition fixes its background and product: those pickers aren't shown. Another format makes it a regular ad.
     const fixed = !!latest.composition;
     const rebackdrop = !fixed && look === "plain" && backdrop !== (latest.backdrop ?? "studio");
     const recard = !fixed && latest.hasProduct && card !== (latest.card ?? "cutout");
-    const reformat = !fixed && format !== latest.format;
+    const reformat = format !== latest.format;
     const offer = text("offer");
     const reoffered = offer !== (latest.copy.offer ?? "");
     if (!feedback && !Object.keys(changed).length && !repriced && !relook && !rebackdrop && !recard && !reformat && !reoffered)
@@ -222,12 +222,10 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
                 <OptionPicker label="Backdrop" options={BACKDROPS} name="backdrop" defaultValue={latest?.backdrop ?? "studio"} disabled={working} />
               </div>
             )}
-            {!latest?.composition && (
-              <div className="space-y-1 text-sm">
-                Format
-                <OptionPicker label="Format" options={FRAMES} name="format" defaultValue={latest?.format ?? "interstitial"} disabled={working} />
-              </div>
-            )}
+            <div className="space-y-1 text-sm">
+              Format {latest?.composition && <span className="text-subtle">(another size becomes a regular ad of this look)</span>}
+              <OptionPicker label="Format" options={FRAMES} name="format" defaultValue={latest?.format ?? "interstitial"} disabled={working} />
+            </div>
             <label className="block space-y-1 text-sm">
               Additional feedback
               <textarea name="feedback" rows={3} disabled={working} placeholder="e.g. make the background more premium with softer lighting" className={field} />

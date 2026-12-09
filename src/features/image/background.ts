@@ -24,6 +24,7 @@ export function backgroundPrompt(scene: string, stage: "card" | "none", feedback
     "Shallow depth of field, soft natural light, high-end commercial photography.",
     "No products, no phones, no devices, no packaging, no people, no hands, no text, no letters, no logos.",
     feedback.length ? `The marketer asked for these changes to earlier versions:\n- ${feedback.join("\n- ")}` : "",
+    feedback.length && stage === "card" ? `Anything they ask to see stands low in the frame and to one side, where the product photo ${spots(f).product} won't cover it.` : "",
   ]
     .filter(Boolean)
     .join("\n");

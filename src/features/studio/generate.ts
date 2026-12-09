@@ -14,9 +14,11 @@ import type { Brief } from "@/features/brief";
 import { same } from "@/core/same";
 import {
   BACKDROPS,
+  ASKED_BLUR,
   blurOf,
   CARDS,
   COMPOSITION_ORDER,
+  COMPOSITIONS,
   fitsScene,
   FRAMES,
   frameOf,
@@ -390,18 +392,26 @@ export async function refine(supabase: Db, adId: string, { feedback, copy = {}, 
   }
   saved(await supabase.from("feedback").insert({ variant_id: parent.id, text: feedback }));
   const r = await revise(layers, await feedbackFor(supabase, adId), parent.kit.voice?.value ?? null);
+  // Only Studio paints its backdrop: a composition on a flat canvas that must change its background becomes an AI-scene ad,
+  // painted around a clean cut-out of the product when there is one so the scene shows beside it. What the marketer
+  // asked to see behind a store photo is blurred lightly enough to recognize.
+  const flat = r.repaint && layers.composition && layers.composition !== "studio" ? layers.composition : null;
+  const background = { ...layers.background, prompt: r.scene, ...(flat && { look: "scene" as const, card: layers.product?.kind === "cutout" ? ("cutout" as const) : layers.background.card }) };
+  const asked = r.scene !== layers.background.prompt && (background.look ?? "scene") === "scene" && background.blur === undefined && printed({ ...layers, background });
   layers = {
     ...layers,
     copy: { ...layers.copy, headline: r.headline, description: r.description, cta: r.cta },
     price: r.price,
-    background: { ...layers.background, prompt: r.scene },
+    background: { ...background, ...(asked && { blur: ASKED_BLUR }) },
+    composition: flat ? undefined : layers.composition,
     product: layers.product && { ...layers.product, scale: r.productScale },
     // A new product size replaces where the marketer put the product.
-    place: layers.place && { ...layers.place, product: r.productScale === layers.product?.scale ? layers.place.product : undefined },
+    place: flat ? undefined : layers.place && { ...layers.place, product: r.productScale === layers.product?.scale ? layers.place.product : undefined },
   };
-  const summary = [...typed, ...r.changes].join("\n");
+  const summary = [...typed, ...(flat ? [`AI scene: ${COMPOSITIONS[flat].label} has a flat background`] : []), ...r.changes].join("\n");
   await track(supabase, "refined", { adId, feedback: feedback.slice(0, 200), repaint: r.repaint });
   await (!r.repaint && !relook && parent.style === "scene" && fitsScene(layers, parent.layers) ? redraw : repaint)(supabase, parent, layers, summary);
+  return summary;
 }
 
 /** A failed version tries again as it was. */

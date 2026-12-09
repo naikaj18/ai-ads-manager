@@ -11,6 +11,8 @@ export const TEXT_GAP = 40;
 export const CARD_BLUR = 24;
 export const PORTRAIT_BLUR = 10;
 export const SCENE_BLUR = 12;
+/** Behind the store's photo once the marketer asked for something in the scene: light enough to recognize it. */
+export const ASKED_BLUR = 6;
 export const MAX_BLUR = 30;
 /** Inside this share of the focus ellipse the scene is fully sharp; it blurs out toward the edge. */
 export const FOCUS_SHARP = 0.45;
