@@ -6,6 +6,7 @@ import { priceTag } from "@/features/composer/layers";
 import { chooseProduct } from "./actions";
 import type { Candidate } from "./candidate";
 import { useLocked } from "./lock";
+import { PhotoChooser } from "./photo-chooser";
 
 export function ProductChooser({ campaignId, products, selected, recommended }: { campaignId: string; products: Candidate[]; selected: string | null; recommended: string | null }) {
   const [current, setCurrent] = useOptimistic(selected);
@@ -50,6 +51,7 @@ export function ProductChooser({ campaignId, products, selected, recommended }: 
           );
         })}
       </div>
+      {chosen && <PhotoChooser key={chosen.id} campaignId={campaignId} product={chosen} />}
       {chosen?.url && (
         <a href={chosen.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm text-subtle underline-offset-4 hover:text-ink hover:underline">
           See {chosen.title} on {new URL(chosen.url).hostname.replace(/^www\./, "")} <ArrowUpRight className="size-4" aria-hidden />

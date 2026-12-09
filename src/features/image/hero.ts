@@ -59,13 +59,14 @@ async function pickBest(photos: Buffer[]) {
 
 /**
  * Looks at all of a product's photos (stores often put the clean shots last), prefers a white or transparent
- * packshot and cuts it out with its original pixels. Saved once per product and reused by every ad.
+ * packshot and cuts it out with its original pixels; or takes the one the marketer `chosen`. Saved once per product
+ * and reused by every ad.
  */
-export async function findHero(supabase: Db, product: { id: string; workspace_id: string; images: Json; url: string | null }): Promise<Hero | null> {
-  let photos = await fetchAll((product.images as ProductImage[]).map((i) => i.src));
+export async function findHero(supabase: Db, product: { id: string; workspace_id: string; images: Json; url: string | null }, chosen?: string): Promise<Hero | null> {
+  let photos = await fetchAll(chosen ? [chosen] : (product.images as ProductImage[]).map((i) => i.src));
   const widths = await Promise.all(photos.map(async (p) => (await sharp(p.buf).metadata()).width ?? 0));
   // A store without a product feed lists one thumbnail: the product page's photos replace it, kept for Detail's close-ups too.
-  const larger = product.url && Math.max(0, ...widths) < SHARP_WIDTH ? await gallery(product.url) : [];
+  const larger = !chosen && product.url && Math.max(0, ...widths) < SHARP_WIDTH ? await gallery(product.url) : [];
   if (larger.length) photos = larger;
   if (!photos.length) return null;
   const clean = (await Promise.all(photos.map(async (p) => ((await isPackshot(p.buf).catch(() => false)) ? p : null)))).filter((p) => p !== null);
