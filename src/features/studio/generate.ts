@@ -23,6 +23,7 @@ import {
   LOOKS,
   paletteOf,
   planLayers,
+  posterHeadline,
   printed,
   productBox,
   type Backdrop,
@@ -33,7 +34,7 @@ import {
 } from "@/features/composer/layers";
 import { render } from "@/features/composer/render";
 import { aroundPrompt, backgroundPrompt, canvas, paintAround, paintBackground, plainBackground } from "@/features/image/background";
-import { banded, DESIGNS, editorialPrint, findDetail, IVORY, STUDIO_PROMPT, WARM } from "@/features/image/composition";
+import { banded, DESIGNS, detailBand, editorialPrint, findDetail, IVORY, STUDIO_PROMPT, WARM } from "@/features/image/composition";
 import { critique } from "@/features/image/critic";
 import { findHero, type Hero } from "@/features/image/hero";
 import { cutout, fetchPhoto as loadPhoto } from "@/features/image/photo";
@@ -134,9 +135,9 @@ async function paintScene(supabase: Db, chosen: Layers, feedback: string[], phot
 
 /**
  * Layer 1 and the product layer of a composition. Only Studio's empty backdrop is painted; the product is always the
- * store's own pixels: the cut-out, a crop of its photo, or the photo whole.
+ * store's own pixels: the cut-out, its own close-up, or the photo whole.
  */
-async function compose(l: Layers, feedback: string[], photos: string[]) {
+export async function compose(l: Layers, feedback: string[], photos: string[], product: string) {
   const f = frameOf(l);
   const brand = l.background.palette?.primary ?? l.style.cta;
   const on = (color: string, layers: Layers = l) => ({ ...layers, background: { ...layers.background, color } });
@@ -157,12 +158,19 @@ async function compose(l: Layers, feedback: string[], photos: string[]) {
     return { background: await canvas(IVORY, f), prints: await recut(), ai: false, layers: on(IVORY), note: `No AI backdrop, so this version uses a plain ivory canvas. ${painted}` };
   }
   if (l.composition === "editorial") return { background: await canvas(WARM, f), prints: await editorialPrint(await fetchPhoto(photos[0]), f.photo!), ai: false, layers: on(WARM) };
-  const loaded = async () => (await Promise.all(photos.slice(0, 8).map(loadPhoto))).filter((p) => p !== null);
-  const detail = l.composition === "detail" && (await findDetail(await loaded(), f.photo!, `${l.copy.headline} ${l.copy.description}`).catch((e) => (console.error("detail pick failed", e), null)));
-  if (detail) return { background: await canvas(brand, f), prints: detail, ai: false, layers: on(brand) };
-  // No close-up worth its band: the whole product again, standing on a band of the brand color with the copy on it. Never an invented detail.
-  const spotlight: Layers = { ...l, composition: "spotlight", background: { ...l.background, card: "cutout" } };
-  return { background: await canvas(brand, frameOf(spotlight), mix(brand, "#ffffff", 0.78)), prints: await recut(), ai: false, layers: on(brand, spotlight), note: l.composition === "detail" ? "The store has no close-up photo of this product, so this ad shows the whole product instead." : undefined };
+  // Ads made before Poster keep their Spotlight: the whole product cut out on a band of the brand color, the copy below.
+  if (l.composition === "spotlight") return { background: await canvas(brand, f, mix(brand, "#ffffff", 0.78)), prints: await recut(), ai: false, layers: on(brand) };
+  // The middle ad: the store's own close-up (the same one again on a new background), else a poster. Never an invented detail.
+  const loaded = async () => (await Promise.all(photos.slice(0, 8).map(async (src) => ({ src, buf: await loadPhoto(src) })))).flatMap((p) => (p.buf ? [{ src: p.src, buf: p.buf }] : []));
+  const source = l.background.source;
+  const close =
+    l.composition === "detail"
+      ? await (source ? fetchPhoto(source).then((buf) => ({ src: source, buf })) : findDetail(await loaded(), f.photo!, product, `${l.copy.headline} ${l.copy.description}`)).catch((e) => (console.error("detail pick failed", e), null))
+      : null;
+  if (close) return { background: await canvas(brand, f), prints: await detailBand(close.buf, f.photo!), ai: false, layers: on(brand, { ...l, background: { ...l.background, source: close.src } }) };
+  const poster: Layers = { ...l, composition: "poster", copy: { ...l.copy, headline: posterHeadline(l) }, background: { ...l.background, source: (l.composition === "poster" && source) || photos[0] } };
+  const frame = frameOf(poster);
+  return { background: await canvas(brand, frame), prints: await editorialPrint(await fetchPhoto(poster.background.source!), frame.photo!), ai: false, layers: on(brand, poster) };
 }
 
 /** Layer 1 is painted, then every layer is drawn on top. */
@@ -172,7 +180,7 @@ async function paintVariant(supabase: Db, id: string) {
     .from("variants")
     .update({ status: "generating" })
     .eq("id", id)
-    .select("id, workspace_id, ad_id, layers, error, ads!inner(campaign_id, products(hero, images))")
+    .select("id, workspace_id, ad_id, layers, error, ads!inner(campaign_id, products(hero, images, title))")
     .single();
   if (error) return console.error("variant vanished", id, error.message);
   try {
@@ -181,7 +189,7 @@ async function paintVariant(supabase: Db, id: string) {
     const photos = [...new Set([hero?.src, ...images.map((i) => i.src)].filter((src) => !!src))] as string[];
     const planned = v.layers as unknown as Layers;
     const feedback = await feedbackFor(supabase, v.ad_id);
-    const { background: painted, prints: framed, ai, layers: l, note } = planned.composition ? await compose(planned, feedback, photos) : await paintScene(supabase, planned, feedback, photos);
+    const { background: painted, prints: framed, ai, layers: l, note } = planned.composition ? await compose(planned, feedback, photos, v.ads.products?.title ?? "") : await paintScene(supabase, planned, feedback, photos);
     const base = `${v.workspace_id}/${id}`;
     // Kept to redraw later versions: a JPEG is a tenth of the PNG's size; prints keep their transparency.
     const background = await sharp(painted).flatten({ background: "#ffffff" }).jpeg({ quality: 92 }).toBuffer();
@@ -216,7 +224,8 @@ async function paintVariant(supabase: Db, id: string) {
 const paintLater = (supabase: Db, ids: string[]) => after(() => Promise.allSettled(ids.map((id) => paintVariant(supabase, id))));
 
 /**
- * "Generate 3 ads": the approved message as Studio, Detail and Editorial, all built on the chosen product's real photos.
+ * "Generate 3 ads": the approved message as Studio, Detail (Poster when the store has no close-up) and Editorial, all
+ * built on the chosen product's real photos.
  * Without a product photo, three brand ads on different brand backdrops.
  */
 export async function createAds(supabase: Db, campaignId: string) {

@@ -50,6 +50,8 @@ export interface Frame {
   copyArea?: [number, number];
   /** Studio: the product floats centered between the copy and the button row, a soft shadow beneath it, instead of standing on the base. */
   float?: boolean;
+  /** Poster: the headline alone, no description. */
+  headlineOnly?: boolean;
 }
 
 const INTERSTITIAL: Frame = {
@@ -124,14 +126,15 @@ export const FRAMES: Record<Format, Frame> = {
 
 /**
  * The first batch: one message shown three ways, 9:16. Studio: the whole product on a light canvas, copy centered above.
- * Detail: a close-up of the store's photo in a full-width band on a brand-color field. Editorial: the intact store photo
- * framed on a warm neutral, everything on one left edge. Spotlight: Detail without a usable close-up, the whole product
- * larger with the copy below it.
+ * Detail: the store's own close-up in a full-width band on a brand-color field. Poster, when the store has no close-up:
+ * the headline set large on the brand color, the whole store photo small in an inset. Editorial: the intact store photo
+ * framed on a warm neutral, everything on one left edge. Spotlight: the middle ad before Poster, kept for ads made then.
  */
-export type Composition = "studio" | "detail" | "editorial" | "spotlight";
+export type Composition = "studio" | "detail" | "poster" | "editorial" | "spotlight";
 export const COMPOSITIONS: Record<Composition, { label: string; hint: string }> = {
   studio: { label: "Studio", hint: "The whole product on a studio canvas" },
   detail: { label: "Detail", hint: "A close look at how it's made" },
+  poster: { label: "Poster", hint: "The headline, set large" },
   editorial: { label: "Editorial", hint: "The store's photo, framed" },
   spotlight: { label: "Spotlight", hint: "The whole product, up close" },
 };
@@ -144,6 +147,7 @@ const BELOW = { sizes: [112, 98, 86, 76], maxHeadline: 230 };
 const COMPOSED: Record<Composition, Partial<Frame>> = {
   studio: { align: "center", float: true, cta: ROW, product: { cx: 540, base: 1676, maxW: 936, top: null } },
   detail: { ...BELOW, align: "start", cta: ROW, photo: { left: 0, top: 740, width: 1080, height: 920 }, copyArea: [168, 700] },
+  poster: { align: "start", cta: ROW, sizes: [216, 192, 168, 148, 128], maxHeadline: 650, headlineOnly: true, photo: { left: 612, top: 1104, width: 396, height: 528 }, copyArea: [176, 1060] },
   editorial: { ...BELOW, align: "start", cta: ROW, photo: { left: 72, top: 176, width: 936, height: 940 }, copyArea: [1156, 1692] },
   spotlight: { ...BELOW, align: "start", cta: ROW, product: { cx: 540, base: 1176, maxW: 936, top: 176 }, copyArea: [1216, 1692] },
 };
@@ -227,6 +231,8 @@ export interface Layers {
     backdrop?: Backdrop;
     card?: Card;
     palette?: Palette;
+    /** The store photo a Detail or Poster shows: a new background for it keeps the same photo. */
+    source?: string;
   };
   /**
    * 2 + 3. The store's own photo, cut out or shown as a card, and where it sits once placed. Null for a brand ad.
@@ -308,6 +314,18 @@ export function planLayers(
   };
 }
 
+/**
+ * Poster's headline: the approved one when it sets in two lines at the poster's size, else its first line, else that
+ * line's first sentence, each intact. The marketer's own headline as typed.
+ */
+export function posterHeadline(l: Pick<Layers, "copy" | "locked">) {
+  const f = frameOf({ composition: "poster" });
+  const fits = (text: string) => headlineLines(text, f.sizes[0], f) <= 2;
+  const [h, first] = [l.copy.headline, l.copy.headline.split("\n")[0]];
+  if (l.locked.headline || fits(h)) return h;
+  return fits(first) ? first : (first.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? first);
+}
+
 /** A model's line break that strands one word ("…your gut\nback.") reads as a mistake: join it. Typed headlines keep theirs. */
 export const tidyHeadline = (headline: string) => headline.replace(/\n(?=\S+$)/, " ");
 
@@ -342,7 +360,7 @@ export function headlineSize(text: string, f: Frame = INTERSTITIAL) {
 /** Where the text block ends: the product is sized to the space between it and the surface. */
 export function textBottom(copy: Layers["copy"], f: Frame = INTERSTITIAL) {
   const size = headlineSize(copy.headline, f);
-  const descLines = copy.description ? Math.ceil((copy.description.length * f.body * 0.5) / f.textW) : 0;
+  const descLines = copy.description && !f.headlineOnly ? Math.ceil((copy.description.length * f.body * 0.5) / f.textW) : 0;
   const offer = copy.offer ? offerBadge(f).height + offerBadge(f).gap : 0;
   return f.textTop + offer + headlineLines(copy.headline, size, f) * size + (descLines ? Math.round(f.body * 0.67) + descLines * Math.round(f.body * 1.24) : 0);
 }

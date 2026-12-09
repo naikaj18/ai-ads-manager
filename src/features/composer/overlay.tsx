@@ -92,7 +92,7 @@ export function Overlay({ l, f, ink, logoInk, logo, plate, fonts, bind }: Props)
         >
           {l.copy.headline}
         </div>
-        {l.copy.description && (
+        {l.copy.description && !f.headlineOnly && (
           <div
             style={{
               fontFamily: fonts.body,

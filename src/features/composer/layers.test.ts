@@ -3,6 +3,7 @@ import {
   blurOf,
   CARD_BLUR,
   COMPOSITIONS,
+  posterHeadline,
   copyBlock,
   fitsScene,
   focusOf,
@@ -186,6 +187,17 @@ describe("compositions", () => {
     expect(Math.abs(box.top - (textBottom(l.copy, f) + 40) - (f.product.base - box.top - box.height))).toBeLessThanOrEqual(1);
     const spot = productBox({ path: "p", kind: "cutout", scale: 1, bleed: true }, { width: 800, height: 1000 }, longest, frameOf({ composition: "spotlight" }));
     expect(spot.top + spot.height).toBe(frameOf({ composition: "spotlight" }).product.base);
+  });
+
+  it("sets Poster's headline alone: no description, the approved headline or an intact phrase of it, the marketer's own as typed", () => {
+    const f = frameOf({ composition: "poster" });
+    expect(textBottom(longest, f)).toBe(textBottom({ ...longest, description: "" }, f));
+    const poster = (headline: string, locked = false) => posterHeadline({ copy: { ...longest, headline }, locked: { headline: locked, description: false, cta: false } });
+    expect(poster("Keep the grip.")).toBe("Keep the grip.");
+    expect(poster("Keep the grip.\nStop the drop.")).toBe("Keep the grip.");
+    expect(poster("Bold. Smooth.\nZero compromise.")).toBe("Bold. Smooth.");
+    expect(poster("Keep the grip. Never the phone on the floor.")).toBe("Keep the grip.");
+    expect(poster("Keep the grip.\nStop the drop.", true)).toBe("Keep the grip.\nStop the drop.");
   });
 
   it("never blurs a composition's canvas unless the marketer asks", () => {

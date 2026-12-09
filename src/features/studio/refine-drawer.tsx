@@ -179,10 +179,13 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
               Headline
               <textarea name="headline" rows={2} defaultValue={latest?.copy.headline} disabled={working} className={field} />
             </label>
-            <label className="block space-y-1 text-sm">
-              Description
-              <input name="description" defaultValue={latest?.copy.description} disabled={working} className={field} />
-            </label>
+            {/* A poster shows no description. */}
+            {latest?.composition !== "poster" && (
+              <label className="block space-y-1 text-sm">
+                Description
+                <input name="description" defaultValue={latest?.copy.description} disabled={working} className={field} />
+              </label>
+            )}
             <label className="block space-y-1 text-sm">
               Call to action
               <input name="cta" defaultValue={latest?.copy.cta} disabled={working} className={field} />

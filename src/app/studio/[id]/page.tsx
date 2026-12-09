@@ -88,7 +88,7 @@ async function Studio({ params, searchParams }: PageProps<"/studio/[id]">) {
       ? "All three are approved. Download them, or let's promote another product."
       : firstDone
         ? `Your campaign is ready. ${composed ? "One message, three compositions" : "I explored three angles"}: ${names}. I'd start with the ${names.split(", ")[0]} ad.`
-        : `I'm creating three distinct ads for ${product}, ${composed ? "one message as a studio shot, a close-up detail and an editorial frame" : "one for each reason to buy"}. Each appears as soon as it's done, in about 30 seconds.`;
+        : `I'm creating three distinct ads for ${product}, ${composed ? "one message as a studio shot, a close-up detail (a headline poster when the store has no close-up) and an editorial frame" : "one for each reason to buy"}. Each appears as soon as it's done, in about 30 seconds.`;
   const listed = filter === "approved" ? ads.filter((a) => shown(a)?.approved) : ads;
   const openAd = typeof open === "string" ? ads.find((a) => a.id === open) : undefined;
   const base = `/studio/${id}${filter === "approved" ? "?filter=approved" : ""}`;
