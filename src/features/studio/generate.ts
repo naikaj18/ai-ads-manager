@@ -466,11 +466,11 @@ export async function refine(supabase: Db, adId: string, asked: Refinement) {
 /**
  * One of the product's store photos for some of its ads, each as a new version: prepared like the hero (a clean shot cut
  * out, else shown whole as a card) without changing the product's own photo or other ads. Studio keeps its backdrop and
- * an ad without prints redraws on its background; a composition prepares its photo layer again (no AI), and a scene
- * painted around the old product, or prints on a scene, is painted again.
+ * an ad without prints redraws on its background; a composition prepares its photo layer again (no AI, but Detail has a
+ * vision model check it's a close-up), and a scene painted around the old product, or prints on a scene, is painted again.
  */
 export async function setPhoto(supabase: Db, adIds: string[], src: string) {
-  const { data: ads, error } = await supabase.from("ads").select("id, products(id, workspace_id, images, url)").in("id", adIds);
+  const { data: ads, error } = await supabase.from("ads").select("id, products(id, workspace_id, images, url, title)").in("id", adIds);
   const p = ads?.[0]?.products;
   if (error || !p || ads.length !== adIds.length || ads.some((a) => a.products?.id !== p.id) || !(p.images as ProductImage[]).some((i) => i.src === src))
     throw new Error("That isn't one of this product's photos.");
@@ -485,8 +485,15 @@ export async function setPhoto(supabase: Db, adIds: string[], src: string) {
       // A backdrop in the photo's colors takes the new photo's.
       const tones = l.background.tones;
       const recolored = !!tones && (l.background.look === "plain" || !!l.composition);
+      // Detail shows only a real close-up: any other photo, or one that can't be checked, makes it a Poster of that photo.
+      const close =
+        l.composition !== "detail" ||
+        (await fetchPhoto(src)
+          .then((buf) => findDetail([{ src, buf }], frameOf(l).photo!, p.title, `${l.copy.headline} ${l.copy.description}`))
+          .catch((e) => (console.error("close-up check failed", e), null)));
       const layers: Layers = {
         ...l,
+        composition: close ? l.composition : "poster",
         product,
         // Detail and Poster show their photo from its source.
         background: {
@@ -497,7 +504,8 @@ export async function setPhoto(supabase: Db, adIds: string[], src: string) {
         },
         place: l.place && { ...l.place, product: undefined },
       };
-      await (!recolored && (l.composition === "studio" || (!l.composition && !l.background.grounded && !printed(l))) ? redraw : repaint)(supabase, parent, layers, "Your product photo");
+      const summary = close ? "Your product photo" : "Your product photo\nNot a close-up, so this ad shows it whole as a Poster";
+      await (!recolored && (l.composition === "studio" || (!l.composition && !l.background.grounded && !printed(l))) ? redraw : repaint)(supabase, parent, layers, summary);
     }),
   );
   await track(supabase, "photo_chosen", { ads: adIds.length });
