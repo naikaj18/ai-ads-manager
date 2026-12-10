@@ -24,13 +24,14 @@ export function backgroundPrompt(scene: string, stage: "card" | "none", feedback
     "Shallow depth of field, soft natural light, high-end commercial photography.",
     "No products, no phones, no devices, no packaging, no people, no hands, no text, no letters, no logos.",
     feedback.length ? `The marketer asked for these changes to earlier versions:\n- ${feedback.join("\n- ")}` : "",
+    feedback.length && stage === "card" ? `Anything they ask to see stands low in the frame and to one side, where the product photo ${spots(f).product} won't cover it.` : "",
   ]
     .filter(Boolean)
     .join("\n");
 }
 
 /** Layer 1 painted around the real product, so the scene's surface, shadow, light and colors are made for it. */
-export function aroundPrompt(scene: string, feedback: string[], f: Frame) {
+export function aroundPrompt(scene: string, feedback: string[], f: Frame, shadow = true) {
   return [
     `The image is a real product photo placed on a blank grey canvas, at its final position and size in a ${f.paint.shape} ad.`,
     "Turn the blank canvas into a high-end commercial product photograph built around this exact product:",
@@ -38,7 +39,7 @@ export function aroundPrompt(scene: string, feedback: string[], f: Frame) {
     "Keep the product exactly as it is: same position, size, angle, shape, colors and printing. Do not redraw, move, resize, recolor, crop or duplicate it, and put nothing in front of it.",
     "If a model wears the product, keep them exactly as they are too: they stand naturally in the scene with their feet on the ground, and where the photo cuts their body off, continue it below.",
     "Match the camera to how the product was photographed: an item shot from above (clothing laid flat, a wallet) lies flat on a surface seen from above; an item shot from the side stands on a surface seen from the side. Adapt the setting to that camera angle.",
-    "It rests on a real surface with a soft, realistic contact shadow, and the scene's light direction, color temperature and perspective match the light already on the product. Choose colors that flatter it.",
+    `It rests on a real surface${shadow ? " with a soft, realistic contact shadow" : ", with no shadow beneath or around it (the marketer asked for none)"}, and the scene's light direction, color temperature and perspective match the light already on the product. Choose colors that flatter it.`,
     quiet(f),
     "One continuous photograph from edge to edge: no bands, seams, borders, panels or blurred strips. No text, letters or logos, no other people or hands, no other products and no second copy of this product.",
     feedback.length ? `The marketer asked for these changes to earlier versions:\n- ${feedback.join("\n- ")}` : "",
@@ -122,8 +123,8 @@ const grained = async (base: Sharp, f: Frame) =>
     .png()
     .toBuffer();
 
-/** The no-AI background: the brand's backdrop. */
-export const plainBackground = (l: Layers) => grained(sharp(Buffer.from(backdropSvg(l))), frameOf(l));
+/** The no-AI background: the brand's backdrop, or the solid color the marketer asked for. */
+export const plainBackground = (l: Layers) => (l.background.canvas ? canvas(l.background.canvas, frameOf(l)) : grained(sharp(Buffer.from(backdropSvg(l))), frameOf(l)));
 
 /** A composition's solid canvas; with upper, that color down to where the product stands. */
 export const canvas = (color: string, f: Frame, upper?: string) =>

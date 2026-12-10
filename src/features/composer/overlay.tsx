@@ -35,26 +35,28 @@ export function Overlay({ l, f, ink, logoInk, logo, plate, fonts, bind }: Props)
   const badge = offerBadge(f);
   return (
     <div style={{ width: f.w, height: f.h, display: "flex", position: "relative" }}>
-      <div
-        {...bind?.("logo")}
-        style={{
-          position: "absolute",
-          left: brand.x,
-          top: brand.y,
-          display: "flex",
-          padding: plate ? `${Math.round(logoH * 0.22)}px ${Math.round(logoH * 0.34)}px` : 0,
-          borderRadius: Math.round(logoH * 0.28),
-          background: plate ?? "transparent",
-        }}
-      >
-        {logo ? (
-          // The style too: the editor's page CSS sets img height to auto, which would show the file at its own size.
-          // eslint-disable-next-line jsx-a11y/alt-text -- drawn by Satori, or a preview of that drawing
-          <img src={logo.src} width={logo.width} height={logoH} style={{ height: logoH, width: logo.width ?? "auto" }} />
-        ) : (
-          <span style={{ fontFamily: fonts.heading, fontWeight: 800, fontSize: Math.round(logoH * 0.69), color: logoInk }}>{l.logo.name}</span>
-        )}
-      </div>
+      {!l.hide?.includes("logo") && (
+        <div
+          {...bind?.("logo")}
+          style={{
+            position: "absolute",
+            left: brand.x,
+            top: brand.y,
+            display: "flex",
+            padding: plate ? `${Math.round(logoH * 0.22)}px ${Math.round(logoH * 0.34)}px` : 0,
+            borderRadius: Math.round(logoH * 0.28),
+            background: plate ?? "transparent",
+          }}
+        >
+          {logo ? (
+            // The style too: the editor's page CSS sets img height to auto, which would show the file at its own size.
+            // eslint-disable-next-line jsx-a11y/alt-text -- drawn by Satori, or a preview of that drawing
+            <img src={logo.src} width={logo.width} height={logoH} style={{ height: logoH, width: logo.width ?? "auto" }} />
+          ) : (
+            <span style={{ fontFamily: fonts.heading, fontWeight: 800, fontSize: Math.round(logoH * 0.69), color: logoInk }}>{l.logo.name}</span>
+          )}
+        </div>
+      )}
       <div {...bind?.("copy")} style={{ position: "absolute", left: c.x, top: c.y, width: c.width, display: "flex", flexDirection: "column", alignItems: center ? "center" : undefined, textAlign: center ? "center" : undefined, color: ink }}>
         {l.copy.offer && (
           <div
@@ -92,7 +94,7 @@ export function Overlay({ l, f, ink, logoInk, logo, plate, fonts, bind }: Props)
         >
           {l.copy.headline}
         </div>
-        {l.copy.description && (
+        {l.copy.description && !f.headlineOnly && (
           <div
             style={{
               fontFamily: fonts.body,
@@ -122,7 +124,7 @@ export function Overlay({ l, f, ink, logoInk, logo, plate, fonts, bind }: Props)
           gap: f.cta.row ? Math.round(h * 0.3) : 26 * s,
         }}
       >
-        {l.price && (
+        {l.price && !l.hide?.includes("price") && (
           <div
             style={{
               display: "flex",
@@ -152,7 +154,7 @@ export function Overlay({ l, f, ink, logoInk, logo, plate, fonts, bind }: Props)
             fontFamily: fonts.heading,
             fontWeight: 800,
             fontSize: font,
-            boxShadow: "0 10px 30px rgba(0,0,0,0.18)",
+            boxShadow: l.hide?.includes("shadow") ? "none" : "0 10px 30px rgba(0,0,0,0.18)",
           }}
         >
           {l.copy.cta}

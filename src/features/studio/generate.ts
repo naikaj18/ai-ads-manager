@@ -14,26 +14,31 @@ import type { Brief } from "@/features/brief";
 import { same } from "@/core/same";
 import {
   BACKDROPS,
+  ASKED_BLUR,
   blurOf,
   CARDS,
   COMPOSITION_ORDER,
+  HIDDEN,
+  COMPOSITIONS,
   fitsScene,
   FRAMES,
   frameOf,
   LOOKS,
   paletteOf,
   planLayers,
+  posterHeadline,
   printed,
   productBox,
   type Backdrop,
   type Card,
   type Format,
+  type Hidden,
   type Layers,
   type Look,
 } from "@/features/composer/layers";
 import { render } from "@/features/composer/render";
 import { aroundPrompt, backgroundPrompt, canvas, paintAround, paintBackground, plainBackground } from "@/features/image/background";
-import { banded, DESIGNS, editorialPrint, findDetail, IVORY, STUDIO_PROMPT, WARM } from "@/features/image/composition";
+import { banded, DESIGNS, detailBand, editorialPrint, findDetail, IVORY, STUDIO_PROMPT, WARM } from "@/features/image/composition";
 import { critique } from "@/features/image/critic";
 import { findHero, type Hero } from "@/features/image/hero";
 import { cutout, fetchPhoto as loadPhoto } from "@/features/image/photo";
@@ -115,6 +120,7 @@ async function paintScene(supabase: Db, chosen: Layers, feedback: string[], phot
     ? await prints(
         (await Promise.all(photos.slice(0, card === "fan" ? 3 : 1).map((src, i) => fetchPhoto(src).catch((e) => (i ? (console.error("store photo unavailable", src, e), null) : Promise.reject(e)))))).filter((p) => p !== null),
         card,
+        !l.hide?.includes("shadow"),
       )
     : undefined;
   // A product running off the ad's bottom has no surface to stand on: it goes on a scene of its own, blurred behind it.
@@ -122,7 +128,7 @@ async function paintScene(supabase: Db, chosen: Layers, feedback: string[], phot
     const product = await get(supabase, l.product.path);
     const { width = 1, height = 1 } = await sharp(product).metadata();
     const box = l.place?.product ?? productBox(l.product, { width, height }, l.copy, f);
-    const painted = await paintAround(product, box, aroundPrompt(l.background.prompt, feedback, f), f).catch(failed);
+    const painted = await paintAround(product, box, aroundPrompt(l.background.prompt, feedback, f, !l.hide?.includes("shadow")), f).catch(failed);
     if (painted) return { background: painted, prints: framed, ai: true, layers: { ...l, background: { ...l.background, grounded: true }, product: { ...l.product, box } } };
   } else if (look === "scene") {
     const painted = await paintBackground(backgroundPrompt(l.background.prompt, l.product ? "card" : "none", feedback, f), f).catch(failed);
@@ -133,12 +139,13 @@ async function paintScene(supabase: Db, chosen: Layers, feedback: string[], phot
 }
 
 /**
- * Layer 1 and the product layer of a composition. Only Studio's empty backdrop is painted; the product is always the
- * store's own pixels: the cut-out, a crop of its photo, or the photo whole.
+ * Layer 1 and the product layer of a composition. Only Studio's empty backdrop is painted, unless the marketer asked for
+ * a solid color; the product is always the store's own pixels: the cut-out, its own close-up, or the photo whole.
  */
-async function compose(l: Layers, feedback: string[], photos: string[]) {
+export async function compose(l: Layers, feedback: string[], photos: string[], product: string) {
   const f = frameOf(l);
-  const brand = l.background.palette?.primary ?? l.style.cta;
+  const chosen = l.background.canvas;
+  const brand = chosen ?? l.background.palette?.primary ?? l.style.cta;
   const on = (color: string, layers: Layers = l) => ({ ...layers, background: { ...layers.background, color } });
   // The store's photo cut out afresh at full size, so a cut-out saved before cut-outs were checked isn't reused; that one if the photo is gone.
   const recut = async () =>
@@ -148,6 +155,7 @@ async function compose(l: Layers, feedback: string[], photos: string[]) {
           .then((png) => sharp(png).resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true }).png().toBuffer())
           .catch((e) => (console.error("cutting out the store photo again failed", e), undefined))
       : undefined;
+  if (l.composition === "studio" && chosen) return { background: await canvas(chosen, f), prints: await recut(), ai: false, layers: on(chosen) };
   if (l.composition === "studio") {
     const prompt = [STUDIO_PROMPT, feedback.length ? `The marketer asked for these changes to earlier versions:\n- ${feedback.join("\n- ")}` : ""].filter(Boolean).join("\n");
     const painted = await paintBackground(prompt, f)
@@ -156,13 +164,20 @@ async function compose(l: Layers, feedback: string[], photos: string[]) {
     if (Buffer.isBuffer(painted)) return { background: painted, prints: await recut(), ai: true, layers: on(IVORY) };
     return { background: await canvas(IVORY, f), prints: await recut(), ai: false, layers: on(IVORY), note: `No AI backdrop, so this version uses a plain ivory canvas. ${painted}` };
   }
-  if (l.composition === "editorial") return { background: await canvas(WARM, f), prints: await editorialPrint(await fetchPhoto(photos[0]), f.photo!), ai: false, layers: on(WARM) };
-  const loaded = async () => (await Promise.all(photos.slice(0, 8).map(loadPhoto))).filter((p) => p !== null);
-  const detail = l.composition === "detail" && (await findDetail(await loaded(), f.photo!, `${l.copy.headline} ${l.copy.description}`).catch((e) => (console.error("detail pick failed", e), null)));
-  if (detail) return { background: await canvas(brand, f), prints: detail, ai: false, layers: on(brand) };
-  // No close-up worth its band: the whole product again, standing on a band of the brand color with the copy on it. Never an invented detail.
-  const spotlight: Layers = { ...l, composition: "spotlight", background: { ...l.background, card: "cutout" } };
-  return { background: await canvas(brand, frameOf(spotlight), mix(brand, "#ffffff", 0.78)), prints: await recut(), ai: false, layers: on(brand, spotlight), note: l.composition === "detail" ? "The store has no close-up photo of this product, so this ad shows the whole product instead." : undefined };
+  if (l.composition === "editorial") return { background: await canvas(chosen ?? WARM, f), prints: await editorialPrint(await fetchPhoto(photos[0]), f.photo!), ai: false, layers: on(chosen ?? WARM) };
+  // Ads made before Poster keep their Spotlight: the whole product cut out on a band of the brand color, the copy below.
+  if (l.composition === "spotlight") return { background: await canvas(brand, f, mix(brand, "#ffffff", 0.78)), prints: await recut(), ai: false, layers: on(brand) };
+  // The middle ad: the store's own close-up (the same one again on a new background), else a poster. Never an invented detail.
+  const loaded = async () => (await Promise.all(photos.slice(0, 8).map(async (src) => ({ src, buf: await loadPhoto(src) })))).flatMap((p) => (p.buf ? [{ src: p.src, buf: p.buf }] : []));
+  const source = l.background.source;
+  const close =
+    l.composition === "detail"
+      ? await (source ? fetchPhoto(source).then((buf) => ({ src: source, buf })) : findDetail(await loaded(), f.photo!, product, `${l.copy.headline} ${l.copy.description}`)).catch((e) => (console.error("detail pick failed", e), null))
+      : null;
+  if (close) return { background: await canvas(brand, f), prints: await detailBand(close.buf, f.photo!), ai: false, layers: on(brand, { ...l, background: { ...l.background, source: close.src } }) };
+  const poster: Layers = { ...l, composition: "poster", copy: { ...l.copy, headline: posterHeadline(l) }, background: { ...l.background, source: (l.composition === "poster" && source) || photos[0] } };
+  const frame = frameOf(poster);
+  return { background: await canvas(brand, frame), prints: await editorialPrint(await fetchPhoto(poster.background.source!), frame.photo!), ai: false, layers: on(brand, poster) };
 }
 
 /** Layer 1 is painted, then every layer is drawn on top. */
@@ -172,7 +187,7 @@ async function paintVariant(supabase: Db, id: string) {
     .from("variants")
     .update({ status: "generating" })
     .eq("id", id)
-    .select("id, workspace_id, ad_id, layers, error, ads!inner(campaign_id, products(hero, images))")
+    .select("id, workspace_id, ad_id, layers, error, ads!inner(campaign_id, products(hero, images, title))")
     .single();
   if (error) return console.error("variant vanished", id, error.message);
   try {
@@ -181,7 +196,7 @@ async function paintVariant(supabase: Db, id: string) {
     const photos = [...new Set([hero?.src, ...images.map((i) => i.src)].filter((src) => !!src))] as string[];
     const planned = v.layers as unknown as Layers;
     const feedback = await feedbackFor(supabase, v.ad_id);
-    const { background: painted, prints: framed, ai, layers: l, note } = planned.composition ? await compose(planned, feedback, photos) : await paintScene(supabase, planned, feedback, photos);
+    const { background: painted, prints: framed, ai, layers: l, note } = planned.composition ? await compose(planned, feedback, photos, v.ads.products?.title ?? "") : await paintScene(supabase, planned, feedback, photos);
     const base = `${v.workspace_id}/${id}`;
     // Kept to redraw later versions: a JPEG is a tenth of the PNG's size; prints keep their transparency.
     const background = await sharp(painted).flatten({ background: "#ffffff" }).jpeg({ quality: 92 }).toBuffer();
@@ -216,7 +231,8 @@ async function paintVariant(supabase: Db, id: string) {
 const paintLater = (supabase: Db, ids: string[]) => after(() => Promise.allSettled(ids.map((id) => paintVariant(supabase, id))));
 
 /**
- * "Generate 3 ads": the approved message as Studio, Detail and Editorial, all built on the chosen product's real photos.
+ * "Generate 3 ads": the approved message as Studio, Detail (Poster when the store has no close-up) and Editorial, all
+ * built on the chosen product's real photos.
  * Without a product photo, three brand ads on different brand backdrops.
  */
 export async function createAds(supabase: Db, campaignId: string) {
@@ -304,21 +320,45 @@ export interface Refinement {
   format?: Format;
   /** From the layout editor; null puts every part back where the format puts it. */
   place?: Layers["place"] | null;
-  colors?: Partial<Pick<Layers["style"], "ink" | "logoInk" | "cta" | "ctaText">>;
+  /** Colors from the editor; from feedback, fonts too. */
+  colors?: Partial<Pick<Layers["style"], "ink" | "logoInk" | "cta" | "ctaText" | "heading" | "body">>;
   /** The scene's blur from the editor. */
   blur?: number;
   /** Typed by the marketer; empty removes the badge. */
   offer?: string;
+  /** From feedback: the parts left out, and a solid background color (null: the ad's own background again). */
+  hide?: Hidden[];
+  canvas?: string | null;
 }
 
 /**
  * The refine loop. Edited copy is locked and applied as typed. Feedback is saved and handed to the reviser, which
- * rewrites copy, background brief and product size; only a changed look, a resized product or copy that would run
- * into a product the scene was painted around paints a new background.
+ * rewrites copy, background brief and product size, and sets whatever other layer the newest feedback is about; what
+ * the marketer set by hand wins. Only a changed look, a resized product, copy that would run into a product the scene
+ * was painted around, a new canvas color or shadows that are part of the painted pixels paint a new background.
  */
-export async function refine(supabase: Db, adId: string, { feedback, copy = {}, price, look, backdrop, card, format, place, colors = {}, blur, offer }: Refinement) {
+export async function refine(supabase: Db, adId: string, asked: Refinement) {
   const parent = await newest(supabase, adId, true);
+  const { feedback, copy = {} } = asked;
   const edited = (Object.keys(copy) as (keyof Layers["copy"])[]).filter((k) => copy[k] && copy[k] !== parent.layers.copy[k]);
+  const box = asked.place?.product;
+  const f = FRAMES[asked.format ?? parent.layers.format ?? "interstitial"];
+  if (box && (box.left < 0 || box.top < 0 || box.left + box.width > f.w || box.top + box.height > f.h)) throw new Error("The product must stay inside the ad.");
+  // Typed copy is locked before the reviser reads it.
+  const own: Layers = {
+    ...parent.layers,
+    copy: { ...parent.layers.copy, ...Object.fromEntries(edited.map((k) => [k, copy[k]])) },
+    locked: { ...parent.layers.locked, ...Object.fromEntries(edited.map((k) => [k, true])) },
+  };
+  if (feedback) saved(await supabase.from("feedback").insert({ variant_id: parent.id, text: feedback }));
+  const r = feedback ? await revise(own, await feedbackFor(supabase, adId), parent.kit.voice?.value ?? null) : null;
+  const { price, look: lookAsked, backdrop, card, format, place, colors = {}, blur, offer, hide, canvas }: Refinement = {
+    ...r?.settings,
+    ...Object.fromEntries(Object.entries(asked).filter(([, v]) => v !== undefined)),
+  };
+  const recanvased = canvas !== undefined && (canvas ?? undefined) !== parent.layers.background.canvas;
+  // A solid color shows on a flat background: an AI-scene ad gets the brand-color look for it.
+  const look = lookAsked ?? (recanvased && canvas && !own.composition && (own.background.look ?? "scene") === "scene" ? "plain" : undefined);
   const repriced = price !== undefined && !same(price, parent.layers.price);
   const relooked = look !== undefined && look !== (parent.layers.background.look ?? "scene");
   const reformatted = format !== undefined && format !== (parent.layers.format ?? "interstitial");
@@ -326,32 +366,35 @@ export async function refine(supabase: Db, adId: string, { feedback, copy = {}, 
   const recarded = card !== undefined && card !== parent.layers.background.card;
   const relook = relooked || reformatted || rebackdropped || recarded;
   const placed = place !== undefined && !same(place, parent.layers.place);
-  const recolored = (Object.keys(colors) as (keyof typeof colors)[]).some((k) => colors[k] !== parent.layers.style[k]);
+  const restyled = (Object.keys(colors) as (keyof typeof colors)[]).filter((k) => colors[k] !== parent.layers.style[k]);
   const reblurred = blur !== undefined && blur !== blurOf(parent.layers);
   const reoffered = offer !== undefined && offer !== (parent.layers.copy.offer ?? "");
-  const box = place?.product;
-  const f = FRAMES[format ?? parent.layers.format ?? "interstitial"];
-  if (box && (box.left < 0 || box.top < 0 || box.left + box.width > f.w || box.top + box.height > f.h)) throw new Error("The product must stay inside the ad.");
+  const hidden = hide ?? parent.layers.hide ?? [];
+  const toggled = (Object.keys(HIDDEN) as Hidden[]).filter((p) => hidden.includes(p) !== !!parent.layers.hide?.includes(p));
+  // New pixels: a canvas color, or shadows painted into the scene or the prints.
+  const repixeled = recanvased || (toggled.includes("shadow") && (!!parent.layers.background.grounded || printed(parent.layers)));
   let layers: Layers = {
-    ...parent.layers,
-    copy: { ...parent.layers.copy, ...Object.fromEntries(edited.map((k) => [k, copy[k]])), offer: reoffered ? offer || undefined : parent.layers.copy.offer },
-    locked: { ...parent.layers.locked, ...Object.fromEntries(edited.map((k) => [k, true])) },
-    price: repriced ? price! : parent.layers.price,
+    ...own,
+    copy: { ...own.copy, offer: reoffered ? offer || undefined : own.copy.offer },
+    price: repriced ? price! : own.price,
     background: {
-      ...parent.layers.background,
-      look: look ?? parent.layers.background.look,
-      backdrop: backdrop ?? parent.layers.background.backdrop,
-      card: card ?? parent.layers.background.card,
+      ...own.background,
+      look: look ?? own.background.look,
+      backdrop: backdrop ?? own.background.backdrop,
+      card: card ?? own.background.card,
       // Versions made before palettes were kept take the brand's from its kit.
-      palette: parent.layers.background.palette ?? paletteOf(parent.kit),
+      palette: own.background.palette ?? paletteOf(parent.kit),
       ...(reblurred && { blur }),
+      ...(recanvased && { canvas: canvas ?? undefined }),
     },
-    format: format ?? parent.layers.format,
+    format: format ?? own.format,
     // A new look, product style or format leaves the composition: the ad becomes a regular one of that look.
-    composition: relook ? undefined : parent.layers.composition,
+    composition: relook ? undefined : own.composition,
     // Placements belong to one frame.
-    place: reformatted || (relook && parent.layers.composition) ? undefined : placed ? (place ?? undefined) : parent.layers.place,
-    style: { ...parent.layers.style, ...colors },
+    place: reformatted || (relook && own.composition) ? undefined : placed ? (place ?? undefined) : own.place,
+    // A button color the marketer chose is drawn as chosen.
+    style: { ...own.style, ...colors, ...((colors.cta || colors.ctaText) && { ownButton: true }) },
+    hide: hidden.length ? hidden : undefined,
   };
   const typed = [
     ...edited.map((k) => `Your ${k === "cta" ? "button text" : k}`),
@@ -361,38 +404,49 @@ export async function refine(supabase: Db, adId: string, { feedback, copy = {}, 
     ...(recarded ? [`Product: ${CARDS[card!].label}`] : []),
     ...(reformatted ? [`Format: ${FRAMES[format!].label}`] : []),
     ...(placed ? [place ? "Your layout" : "Layout reset"] : []),
-    ...(recolored ? ["Your colors"] : []),
+    ...(restyled.some((k) => k !== "heading" && k !== "body") ? ["Your colors"] : []),
+    ...restyled.filter((k) => k === "heading" || k === "body").map((k) => `${k === "heading" ? "Headline" : "Body"} font: ${colors[k]}`),
     ...(reblurred ? [blur ? `Background blur ${blur}` : "Sharp background"] : []),
     ...(reoffered ? [offer ? "Your offer" : "Offer removed"] : []),
+    ...toggled.map((p) => `${HIDDEN[p]} ${hidden.includes(p) ? "removed" : "back"}`),
+    ...(recanvased ? [canvas ? `Background color ${canvas}` : "Original background color"] : []),
   ];
-  if (!feedback) {
+  if (!r) {
     if (!typed.length) return;
-    await (!relook && fitsScene(layers, parent.layers) ? redraw : repaint)(supabase, parent, layers, typed.join("\n"));
+    await (!relook && !repixeled && fitsScene(layers, parent.layers) ? redraw : repaint)(supabase, parent, layers, typed.join("\n"));
     const fields = [
       ...edited,
       ...(repriced ? ["price"] : []),
       ...(relook ? ["look"] : []),
       ...(placed ? ["layout"] : []),
-      ...(recolored ? ["colors"] : []),
+      ...(restyled.length ? ["colors"] : []),
       ...(reblurred ? ["blur"] : []),
       ...(reoffered ? ["offer"] : []),
     ];
     return track(supabase, "copy_edited", { adId, fields });
   }
-  saved(await supabase.from("feedback").insert({ variant_id: parent.id, text: feedback }));
-  const r = await revise(layers, await feedbackFor(supabase, adId), parent.kit.voice?.value ?? null);
+  // Only Studio paints its backdrop, and an empty one: a composition whose background must change becomes an AI-scene ad
+  // (Studio only for a setting or objects), painted around a clean cut-out of the product when there is one so the scene
+  // shows beside it. What the marketer asked to see behind a store photo is blurred lightly enough to recognize.
+  const flat = r.repaint && layers.composition && (layers.composition !== "studio" || r.objects) ? layers.composition : null;
+  const background = { ...layers.background, prompt: r.scene, ...(flat && { look: "scene" as const, card: layers.product?.kind === "cutout" ? ("cutout" as const) : layers.background.card }) };
+  const blurAsked = r.scene !== layers.background.prompt && (background.look ?? "scene") === "scene" && background.blur === undefined && printed({ ...layers, background });
   layers = {
     ...layers,
     copy: { ...layers.copy, headline: r.headline, description: r.description, cta: r.cta },
-    price: r.price,
-    background: { ...layers.background, prompt: r.scene },
+    price: repriced ? layers.price : r.price,
+    background: { ...background, ...(blurAsked && { blur: ASKED_BLUR }) },
+    composition: flat ? undefined : layers.composition,
     product: layers.product && { ...layers.product, scale: r.productScale },
     // A new product size replaces where the marketer put the product.
-    place: layers.place && { ...layers.place, product: r.productScale === layers.product?.scale ? layers.place.product : undefined },
+    place: flat ? undefined : layers.place && { ...layers.place, product: r.productScale === layers.product?.scale ? layers.place.product : undefined },
   };
-  const summary = [...typed, ...r.changes].join("\n");
-  await track(supabase, "refined", { adId, feedback: feedback.slice(0, 200), repaint: r.repaint });
-  await (!r.repaint && !relook && parent.style === "scene" && fitsScene(layers, parent.layers) ? redraw : repaint)(supabase, parent, layers, summary);
+  const summary = [...typed, ...(flat ? [`AI scene in place of the ${COMPOSITIONS[flat].label} layout`] : []), ...r.changes].join("\n");
+  await track(supabase, "refined", { adId, feedback: feedback!.slice(0, 200), repaint: r.repaint });
+  // Asked for what can't be done here: no new version, only the notes saying where.
+  if (!r.repaint && same(layers, { ...parent.layers, background: { ...parent.layers.background, palette: layers.background.palette } })) return summary;
+  await (!r.repaint && !relook && !repixeled && parent.style === "scene" && fitsScene(layers, parent.layers) ? redraw : repaint)(supabase, parent, layers, summary);
+  return summary;
 }
 
 /** A failed version tries again as it was. */

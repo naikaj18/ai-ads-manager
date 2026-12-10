@@ -61,7 +61,7 @@ export function BriefView({ brandId, storeUrl, campaignId, kit, brief, products,
             </h2>
             <span className="badge">Agent recommendation</span>
           </div>
-          <p className="text-lg">One message, shown three ways: Studio, Detail and Editorial.</p>
+          <p className="text-lg">One message, shown three ways: Studio, Detail (or Poster, when the store has no close-up) and Editorial.</p>
           {/* Briefs written before one message per campaign had three angles: the first leads. */}
           {/* A new message (another product, the season) closes an open edit: its words were for the old one. */}
           <AngleCard key={JSON.stringify(brief.angles[0])} campaignId={campaignId} angle={brief.angles[0]} others={brief.others ?? []} />

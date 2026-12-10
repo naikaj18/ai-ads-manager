@@ -92,7 +92,7 @@ const brandLines = (kit: Partial<Kit>, direction: string | null) => [
 ];
 
 const PLANNER = [
-  "You are the creative director of an ad studio for ecommerce brands. Plan a first campaign: one message, shown in three full-screen portrait ads of the same product (a studio shot, a close-up detail and an editorial frame).",
+  "You are the creative director of an ad studio for ecommerce brands. Plan a first campaign: one message, shown in three full-screen portrait ads of the same product (a studio shot, a close-up detail or headline poster, and an editorial frame).",
   ...COPY_RULES,
   "Each scene carries touches of the brand's colors, described in words (a mustard-yellow mug, deep-green tiles), in props, surfaces or light: never a flat backdrop of one color.",
 ].join("\n");
