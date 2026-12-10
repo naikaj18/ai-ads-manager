@@ -5,7 +5,12 @@ import { MODELS } from "@/adapters/llm";
 import { readableOn } from "@/core/color";
 import { onGoogleFonts } from "@/features/composer/fonts";
 import { BACKDROPS, blurOf, CARDS, FRAMES, HIDDEN, keys, LOOKS, MAX_BLUR, tidyHeadline, TONES, type Layers } from "@/features/composer/layers";
+import { TEXTURES, TYPOGRAPHY, withStyle } from "@/features/composer/style";
+import { same } from "@/core/same";
 import type { Refinement } from "./generate";
+
+/** The named way the ad's type is set, when it is one. */
+const typographyOf = (l: Layers) => keys(TYPOGRAPHY).find((k) => same(withStyle(l, { type: TYPOGRAPHY[k].type }).type, l.type)) ?? "custom";
 
 const unasked = "Empty unless the newest feedback asks for it.";
 const hex = z.string().describe(`#rrggbb. ${unasked}`);
@@ -36,6 +41,11 @@ const Revision = z.object({
   format: z.enum(keys(FRAMES)).nullable().describe("Another placement, only when asked: interstitial (full screen), story, feed (4:5) or landscape (1.91:1). Otherwise null."),
   canvas: z.string().describe(`A solid background color as #rrggbb, or "default" for the ad's own background again. ${unasked}`),
   blur: z.number().nullable().describe(`The background's blur from 0 (sharp) to ${MAX_BLUR}, only when asked. Otherwise null.`),
+  texture: z.enum(keys(TEXTURES)).nullable().describe("Grain over the background, only when asked: none, fine (subtle), film (strong). Otherwise null."),
+  typography: z
+    .enum(keys(TYPOGRAPHY))
+    .nullable()
+    .describe(`How the headline and description are set in their fonts, only when asked: ${Object.entries(TYPOGRAPHY).map(([k, t]) => `${k} (${t.label})`).join(", ")}. Otherwise null.`),
   colors: z.object({ text: hex, button: hex, buttonText: hex, logoName: hex.describe(`The logo's color: the brand name's, or a one-ink logo file's; never a logo file in its own colors. ${unasked}`) }),
   fonts: z.object({ headline: font, body: font.describe(`For the description and button. ${unasked}`) }),
   offer: z.string().nullable().describe("The badge above the headline: its new words when asked, empty to remove it. Otherwise null."),
@@ -85,6 +95,8 @@ export async function revise(l: Layers, feedback: string[], voice: string | null
       format: l.format ?? "interstitial",
       canvas: l.background.canvas ?? "default",
       blur: blurOf(l),
+      grain: l.background.grain ?? 0,
+      typography: typographyOf(l),
       colors: { text: l.style.ink ?? "automatic", button: l.style.cta, buttonText: l.style.ctaText, logoName: l.logo.path && !l.drawn?.mono ? "a logo file in its own colors" : (l.style.logoInk ?? "automatic") },
       fonts: { headline: l.style.heading, body: l.style.body },
       hide: l.hide ?? [],
@@ -105,6 +117,8 @@ export async function revise(l: Layers, feedback: string[], voice: string | null
     format: output.format ?? undefined,
     canvas: output.canvas === "default" ? null : color(output.canvas),
     blur: output.blur === null ? undefined : Math.round(Math.min(MAX_BLUR, Math.max(0, output.blur))),
+    grain: output.texture ? TEXTURES[output.texture].grain : undefined,
+    type: output.typography ? (withStyle(l, { type: TYPOGRAPHY[output.typography].type }).type ?? {}) : undefined,
     offer: output.offer ?? undefined,
     hide: output.hide,
     colors: Object.fromEntries(

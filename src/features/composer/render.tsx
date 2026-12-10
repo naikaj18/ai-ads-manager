@@ -2,12 +2,12 @@ import "server-only";
 import { Resvg } from "@resvg/resvg-js";
 import satori from "satori";
 import sharp, { type OverlayOptions } from "sharp";
-import { luminance } from "@/core/color";
+import { inkFor, lum, luminance } from "@/core/color";
 import { plainBackground } from "@/features/image/background";
 import { oneInk, tint } from "@/features/image/logo";
 import { buttonOn } from "./backdrop";
 import { loadFont } from "./fonts";
-import { blurOf, copyBlock, FOCUS_SHARP, focusOf, frameOf, printed, productBox, type Box, type Frame, type Layers } from "./layers";
+import { blurOf, copyBlock, FOCUS_SHARP, focusOf, frameOf, inkAreas, printed, productBox, type Box, type Frame, type Layers } from "./layers";
 import { Overlay } from "./overlay";
 
 /** Below this contrast with the ink, a pixel behind the copy is a problem (WCAG AA for body text). */
@@ -15,8 +15,6 @@ const MIN_CONTRAST = 4.5;
 /** Share of problem pixels behind the copy that calls for a wash: a few dark window frames, not a whole busy street. */
 const MAX_LOST = 0.05;
 
-const channel = (v: number) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
-const lum = (r: number, g: number, b: number) => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
 const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 
 /** A region cut to the frame: a dragged part can hang over an edge. */
@@ -25,6 +23,13 @@ function within(b: Box, f: Frame): Box {
   const top = Math.min(Math.max(0, Math.round(b.top)), f.h - 1);
   return { left, top, width: Math.max(1, Math.min(Math.round(b.width), f.w - left)), height: Math.max(1, Math.min(Math.round(b.height), f.h - top)) };
 }
+
+/** Film grain, coarser than the fine grain drawn backdrops have: gray noise at half size, blended soft-light. */
+const filmGrain = async (f: Frame, amount: number) =>
+  sharp(await sharp({ create: { width: Math.ceil(f.w / 2), height: Math.ceil(f.h / 2), channels: 3, background: "#808080", noise: { type: "gaussian", mean: 128, sigma: 48 * amount } } }).greyscale().png().toBuffer())
+    .resize(f.w, f.h)
+    .png()
+    .toBuffer();
 
 /** Average luminance of the background where something will be drawn on it. */
 async function regionLum(img: Buffer, box: Box) {
@@ -121,7 +126,7 @@ export async function render(l: Layers, a: { background: Buffer; product: Buffer
   const sigma = blurOf(l);
   const focus = box && focusOf(l, box);
   const blurred = sigma ? sharp(scene).blur(sigma) : null;
-  const bg = !blurred
+  const plainBg = !blurred
     ? scene
     : focus
       ? await sharp(scene)
@@ -129,11 +134,15 @@ export async function render(l: Layers, a: { background: Buffer; product: Buffer
           .png()
           .toBuffer()
       : await blurred.png().toBuffer();
+  // Film grain on the background alone: the product is laid over it, and a store photo that is the background stays as shot.
+  const grain = photo ? 0 : (l.background.grain ?? 0);
+  const bg = grain ? await sharp(plainBg).composite([{ input: await filmGrain(f, grain), blend: "soft-light" }]).png().toBuffer() : plainBg;
   const c = copyBlock(l);
-  const behind = await lums(bg, within({ left: c.x, top: c.y - 20, width: c.width, height: c.bottom - c.y + 40 }, f));
+  const areas = inkAreas(l, f);
+  const behind = await lums(bg, within(areas.copy, f));
   const mean = behind.reduce((sum, v) => sum + v, 0) / behind.length;
-  const inkLum = l.style.ink ? luminance(l.style.ink) : contrast(mean, 1) > contrast(mean, 0) ? 1 : 0;
-  const ink = l.style.ink ?? (inkLum ? "#ffffff" : "#141414");
+  const ink = l.style.ink ?? inkFor(mean);
+  const inkLum = l.style.ink ? luminance(ink) : Number(ink === "#ffffff");
   const lost = behind.filter((v) => contrast(v, inkLum) < MIN_CONTRAST).length / behind.length;
   const out: OverlayOptions[] = lost > MAX_LOST ? [{ input: scrim(inkLum > 0.5, f, f.layout === "side" ? c.x + c.width : c.bottom) }] : [];
 
@@ -144,14 +153,13 @@ export async function render(l: Layers, a: { background: Buffer; product: Buffer
     out.push({ input: kind === "card" && !prints ? await rounded(img, box.width, box.height) : img, left: box.left, top: box.top });
   }
 
-  const brand = l.place?.logo ?? { x: f.margin - 8, y: f.logo.top, scale: 1 };
-  const logoH = Math.round(f.logo.h * brand.scale);
+  const { logoH } = areas;
   const logo = a.logo && !l.hide?.includes("logo") && (await sharp(a.logo).resize({ height: logoH, width: Math.round((380 * logoH) / 64), fit: "inside" }).png().toBuffer());
   // The area around the logo decides its color, or its backing.
-  const area = within({ left: brand.x - 16, top: brand.y - 16, width: (440 * logoH) / 64, height: logoH + 46 }, f);
+  const area = within(areas.logo, f);
   // Measured under the wash behind the copy, which reaches up behind the logo.
   const areaLum = await regionLum(out.length ? await sharp(bg).composite(out).png().toBuffer() : bg, area);
-  const logoInk = l.style.logoInk ?? (contrast(areaLum, 1) > contrast(areaLum, 0) ? "#ffffff" : "#141414");
+  const logoInk = l.style.logoInk ?? inkFor(areaLum);
   const mono = !!logo && (await oneInk(logo));
   const plate = (logo && !mono && (await logoPlate(logo, areaLum))) || null;
   const shown = logo && (mono ? await tint(logo, logoInk) : logo);

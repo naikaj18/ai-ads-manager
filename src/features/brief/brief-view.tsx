@@ -1,7 +1,10 @@
 import type { Kit } from "@/core/kit";
+import { backdropSvg } from "@/features/composer/backdrop";
+import { keys, planLayers } from "@/features/composer/layers";
+import { lookStyle, PRESETS, withStyle } from "@/features/composer/style";
 import type { Moment } from "@/core/season";
 import { ReadAgain } from "@/features/research/read-again";
-import type { Brief } from ".";
+import { lookOf, type Brief } from ".";
 import { AngleCard } from "./angle-card";
 import { BrandCard } from "./brand-card";
 import { BriefActions } from "./brief-actions";
@@ -10,6 +13,7 @@ import { CatalogBrowser } from "./catalog-browser";
 import { BriefLock } from "./lock";
 import { ProductChooser } from "./product-chooser";
 import { SeasonOption } from "./season-option";
+import { LookPicker } from "./look-picker";
 
 interface Props {
   brandId: string;
@@ -65,6 +69,25 @@ export function BriefView({ brandId, storeUrl, campaignId, kit, brief, products,
           {/* Briefs written before one message per campaign had three angles: the first leads. */}
           {/* A new message (another product, the season) closes an open edit: its words were for the old one. */}
           <AngleCard key={JSON.stringify(brief.angles[0])} campaignId={campaignId} angle={brief.angles[0]} others={brief.others ?? []} />
+        </section>
+        <section className="space-y-4">
+          <div className="flex items-baseline justify-between">
+            <h2 className="text-sm font-medium">
+              <span className="text-subtle">03 /</span> Look
+            </h2>
+            {brief.look && <span className="badge">Agent recommendation</span>}
+          </div>
+          <LookPicker
+            campaignId={campaignId}
+            planned={brief.look}
+            current={lookOf(brief)?.preset ?? "clean"}
+            options={keys(PRESETS).map((key) => ({
+              key,
+              ...PRESETS[key],
+              // Each look as Studio draws it in this brand's colors, the planner's own settings on its pick.
+              svg: backdropSvg(withStyle({ ...planLayers(kit, brief.angles[0], null, null, "plain"), composition: "studio" }, lookStyle(key === brief.look?.preset ? brief.look : { preset: key }))),
+            }))}
+          />
         </section>
         <BriefActions campaignId={campaignId} />
       </div>

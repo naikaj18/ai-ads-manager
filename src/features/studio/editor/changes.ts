@@ -19,6 +19,7 @@ export function changesOf(l: Layers, base: Layers): Asked {
     ...(!same(l.type ?? {}, base.type ?? {}) && { type: l.type ?? {} }),
     ...(!same(l.hide ?? [], base.hide ?? []) && { hide: l.hide ?? [] }),
     ...(blurOf(l) !== blurOf(base) && { blur: blurOf(l) }),
+    ...((l.background.grain ?? 0) !== (base.background.grain ?? 0) && { grain: l.background.grain ?? 0 }),
     ...(bg.look !== was.look && bg.look !== "photo" && { look: bg.look }),
     ...(bg.backdrop !== was.backdrop && { backdrop: bg.backdrop }),
     ...((bg.tones ?? "brand") !== (was.tones ?? "brand") && { tones: bg.tones ?? "brand" }),

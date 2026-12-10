@@ -282,6 +282,8 @@ export interface Layers {
     palette?: Palette;
     /** The store photo a Detail or Poster shows: a new background for it keeps the same photo. */
     source?: string;
+    /** Film grain over the background, 0 to 1, added when the ad is drawn: never over the product. */
+    grain?: number;
     /** A solid color the marketer asked for, in place of the brand backdrop or a composition's own canvas. */
     canvas?: string;
   };
@@ -405,6 +407,18 @@ export function copyBlock(l: Layers) {
   const height = textBottom(l, f) - f.textTop;
   const s = l.place?.copy ?? { x: f.margin, y: f.copyArea ? Math.round((f.copyArea[0] + f.copyArea[1] - height) / 2) : f.textTop, scale: 1 };
   return { ...s, width: f.textW * s.scale, bottom: s.y + height * s.scale };
+}
+
+/** The background behind the copy and around the logo, which decides the ink they are drawn in; and the logo's height. */
+export function inkAreas(l: Layers, f: Frame) {
+  const c = copyBlock(l);
+  const logo = l.place?.logo ?? { x: f.margin - 8, y: f.logo.top, scale: 1 };
+  const logoH = Math.round(f.logo.h * logo.scale);
+  return {
+    copy: { left: c.x, top: c.y - 20, width: c.width, height: c.bottom - c.y + 40 },
+    logo: { left: logo.x - 16, top: logo.y - 16, width: (440 * logoH) / 64, height: logoH + 46 },
+    logoH,
+  };
 }
 
 /** Wrapped headline lines at a size (bold sans ≈ 0.55em per character). */

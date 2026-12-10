@@ -2,11 +2,11 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { track } from "@/adapters/db/events";
-import { db, saved } from "@/adapters/db/server";
+import { db, saved, type Db } from "@/adapters/db/server";
 import { guard } from "@/adapters/guard";
 import { signedUrls } from "@/adapters/storage";
 import { BACKDROPS, HIDDEN, keys, MAX_BLUR, TONES, type Layers } from "@/features/composer/layers";
-import { drawnOf, refine, retry, setPhoto } from "./generate";
+import { drawnOf, refine, restyle, retry, setPhoto } from "./generate";
 
 const id = z.string().uuid();
 const spot = z.object({ x: z.number().min(-2000).max(2000), y: z.number().min(-2000).max(2000), scale: z.number().min(0.4).max(2.5) }).optional();
@@ -14,6 +14,18 @@ const hex = z.string().regex(/^#[0-9a-f]{6}$/i);
 const font = z.string().regex(/^[A-Za-z0-9 ]{2,40}$/);
 const textStyle = z
   .object({ size: z.number().min(12).max(400), weight: z.literal([400, 500, 600, 700, 800, 900]), align: z.enum(["start", "center", "end"]), leading: z.number().min(0.7).max(2.5), tracking: z.number().min(-0.2).max(0.5), ink: hex })
+  .partial();
+const treatment = textStyle.omit({ size: true, align: true });
+const Style = z
+  .object({
+    backdrop: z.enum(keys(BACKDROPS)),
+    tones: z.enum(keys(TONES)),
+    canvas: hex,
+    grain: z.number().min(0).max(1),
+    fonts: z.object({ heading: font, body: font }),
+    colors: z.object({ ink: hex, cta: hex, ctaText: hex }).partial(),
+    type: z.object({ headline: treatment, description: treatment }).partial(),
+  })
   .partial();
 const Refinement = z.object({
   feedback: z.string().trim().max(500).optional(),
@@ -46,6 +58,7 @@ const Refinement = z.object({
   /** A solid background color; null: the ad's own background again. */
   canvas: hex.nullable().optional(),
   blur: z.number().int().min(0).max(MAX_BLUR).optional(),
+  grain: z.number().min(0).max(1).optional(),
   /** Empty removes the badge. */
   offer: z.string().trim().max(32).optional(),
 });
@@ -100,5 +113,42 @@ export async function retryAd(adId: string) {
   return guard(async () => {
     await retry(await db(), id.parse(adId));
     refresh();
+  });
+}
+
+/** A style, one ad's or a preset, on other ads of a campaign: each gets a new version, its layout and words kept. */
+export async function restyleAds(adIds: string[], style: z.infer<typeof Style>) {
+  return guard(async () => {
+    const supabase = await db();
+    const s = Style.parse(style);
+    await Promise.all(z.array(id).min(1).max(3).parse(adIds).map((adId) => restyle(supabase, adId, s)));
+    refresh();
+  });
+}
+
+const Saved = z.array(z.object({ name: z.string().trim().min(1).max(40), style: Style }));
+export type SavedPreset = z.infer<typeof Saved>[number];
+const brandOf = async (supabase: Db, campaignId: string) =>
+  saved(await supabase.from("campaigns").select("brand_id").eq("id", id.parse(campaignId)).single()).data!.brand_id;
+
+/** The styles the marketer saved for this campaign's brand, newest first. */
+export async function brandPresets(campaignId: string) {
+  return guard(async () => {
+    const supabase = await db();
+    const { presets } = saved(await supabase.from("brands").select("presets").eq("id", await brandOf(supabase, campaignId)).single()).data!;
+    return Saved.catch([]).parse(presets);
+  });
+}
+
+/** Keeps a style for the brand, in place of one saved under the same name: removes it when style is null. */
+export async function savePreset(campaignId: string, name: string, style: z.infer<typeof Style> | null) {
+  return guard(async () => {
+    const supabase = await db();
+    const brandId = await brandOf(supabase, campaignId);
+    const { presets } = saved(await supabase.from("brands").select("presets").eq("id", brandId).single()).data!;
+    const kept = Saved.catch([]).parse(presets).filter((p) => p.name !== name.trim());
+    const next = style ? Saved.parse([{ name, style }, ...kept]).slice(0, 12) : kept;
+    saved(await supabase.from("brands").update({ presets: next }).eq("id", brandId));
+    return next;
   });
 }
