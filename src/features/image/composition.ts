@@ -7,8 +7,7 @@ import { clean } from "@/features/brief";
 import type { Box, Composition } from "@/features/composer/layers";
 import { isPackshot, isWhole } from "./photo";
 
-/** Studio's paper sweep. */
-export const IVORY = "#ebe1cf";
+
 /** Editorial's canvas. */
 export const WARM = "#e8e1d5";
 

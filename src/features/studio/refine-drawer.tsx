@@ -6,7 +6,8 @@ import { OptionPicker } from "@/components/option-picker";
 import { failure, lost } from "@/core/errors";
 import { same } from "@/core/same";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { BACKDROPS, CARDS, FRAMES, LOOKS, type Backdrop, type Card, type Format, type Look } from "@/features/composer/layers";
+import { backdropSvg } from "@/features/composer/backdrop";
+import { BACKDROPS, CARDS, FRAMES, LOOKS, TONES, type Backdrop, type Card, type Format, type Look, type Tones } from "@/features/composer/layers";
 import { refineAd, setApproved } from "./actions";
 import { LayoutEditor } from "./layout-editor";
 import { busy, nameOf, type AdView, type VersionView } from "./types";
@@ -49,6 +50,9 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
   const working = busy(ad) || pending;
   const failed = ad.versions.at(-1)?.status === "failed";
   const [look, setLook] = useState<Look>(latest?.look ?? "scene");
+  // Studio draws its backdrop in its own layout; other compositions fix theirs.
+  const drawn = (look === "plain" && !latest?.composition) || latest?.composition === "studio";
+  const backdropNow = latest?.backdrop ?? (latest?.composition ? "paper" : "studio");
 
   const submit = (form: FormData) => {
     if (!latest) return;
@@ -62,18 +66,20 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
     const relook = look !== latest.look;
     // Versions made before backdrops and prints show the first of each.
     const backdrop = text("backdrop") as Backdrop;
+    const tones = text("tones") as Tones;
     const card = text("card") as Card;
     // A composition fixes its background and product: those pickers aren't shown. Another format makes it a regular ad.
     const fixed = !!latest.composition;
-    const rebackdrop = !fixed && look === "plain" && backdrop !== (latest.backdrop ?? "studio");
+    const rebackdrop = drawn && backdrop !== backdropNow;
+    const retone = drawn && tones !== (latest.tones ?? "brand");
     const recard = !fixed && latest.hasProduct && card !== (latest.card ?? "cutout");
     const reformat = format !== latest.format;
     const offer = text("offer");
     const reoffered = offer !== (latest.copy.offer ?? "");
-    if (!feedback && !Object.keys(changed).length && !repriced && !relook && !rebackdrop && !recard && !reformat && !reoffered)
+    if (!feedback && !Object.keys(changed).length && !repriced && !relook && !rebackdrop && !retone && !recard && !reformat && !reoffered)
       return setError("Change the copy, price, offer, background or format, or write what to change.");
     start(async () => {
-      const error = failure(await refineAd(ad.id, { feedback, copy: changed, ...(repriced && { price }), ...(relook && { look }), ...(rebackdrop && { backdrop }), ...(recard && { card }), ...(reformat && { format }), ...(reoffered && { offer }) }).catch(lost));
+      const error = failure(await refineAd(ad.id, { feedback, copy: changed, ...(repriced && { price }), ...(relook && { look }), ...(rebackdrop && { backdrop }), ...(retone && { tones }), ...(recard && { card }), ...(reformat && { format }), ...(reoffered && { offer }) }).catch(lost));
       setError(error);
       if (!error) setChips([]);
     });
@@ -216,11 +222,24 @@ export function RefineDrawer({ ad, close, productPhoto }: Props) {
                 <OptionPicker label="Product" options={CARDS} name="card" defaultValue={latest.card ?? "cutout"} disabled={working} />
               </div>
             )}
-            {look === "plain" && !latest?.composition && (
-              <div className="space-y-1 text-sm">
-                Backdrop
-                <OptionPicker label="Backdrop" options={BACKDROPS} name="backdrop" defaultValue={latest?.backdrop ?? "studio"} disabled={working} />
-              </div>
+            {drawn && latest && (
+              <>
+                <div className="space-y-1 text-sm">
+                  Backdrop <span className="text-subtle">(drawn, no AI)</span>
+                  <OptionPicker
+                    label="Backdrop"
+                    options={BACKDROPS}
+                    name="backdrop"
+                    defaultValue={backdropNow}
+                    disabled={working}
+                    preview={(b) => `data:image/svg+xml,${encodeURIComponent(backdropSvg({ ...latest.scheme, background: { ...latest.scheme.background, backdrop: b, canvas: b === "paper" ? latest.scheme.background.canvas : undefined } }))}`}
+                  />
+                </div>
+                <div className="space-y-1 text-sm">
+                  Backdrop colors
+                  <OptionPicker label="Backdrop colors" options={TONES} name="tones" defaultValue={latest.tones ?? "brand"} disabled={working} />
+                </div>
+              </>
             )}
             <div className="space-y-1 text-sm">
               Format {latest?.composition && <span className="text-subtle">(another size becomes a regular ad of this look)</span>}

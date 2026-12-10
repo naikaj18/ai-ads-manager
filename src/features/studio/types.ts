@@ -1,5 +1,6 @@
 import type { Angle } from "@/features/brief";
-import { COMPOSITIONS, type Backdrop, type Card, type Composition, type Format, type Layers, type Look } from "@/features/composer/layers";
+import type { Scheme } from "@/features/composer/backdrop";
+import { COMPOSITIONS, type Backdrop, type Card, type Composition, type Format, type Layers, type Look, type Tones } from "@/features/composer/layers";
 
 export interface VersionView {
   id: string;
@@ -14,6 +15,9 @@ export interface VersionView {
   price: Layers["price"];
   look: Look;
   backdrop?: Backdrop;
+  tones?: Tones;
+  /** Its drawn backdrop's makings, to preview the others. */
+  scheme: Scheme;
   card?: Card;
   composition?: Composition;
   /** A brand ad has no product to show. */

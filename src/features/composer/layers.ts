@@ -154,8 +154,18 @@ const COMPOSED: Record<Composition, Partial<Frame>> = {
   spotlight: { ...BELOW, align: "start", cta: ROW, product: { cx: 540, base: 1176, maxW: 936, top: 176 }, copyArea: [1216, 1692] },
 };
 
-/** A composition is drawn in its own 9:16 layout; any other ad in its format's. */
-export const frameOf = (l: Pick<Layers, "format" | "composition">): Frame => (l.composition ? { ...INTERSTITIAL, ...COMPOSED[l.composition] } : FRAMES[l.format ?? "interstitial"]);
+/** How far a product on a pedestal is raised, as a share of the frame's height: the podium fits between it and the button. */
+export const PODIUM = 0.06;
+
+/**
+ * A composition is drawn in its own 9:16 layout; any other ad in its format's. On a drawn pedestal the product stands,
+ * raised onto the podium.
+ */
+export function frameOf(l: Pick<Layers, "format" | "composition"> & { background?: Pick<Layers["background"], "backdrop" | "look"> }): Frame {
+  const f = l.composition ? { ...INTERSTITIAL, ...COMPOSED[l.composition] } : FRAMES[l.format ?? "interstitial"];
+  const podium = l.background?.backdrop === "pedestal" && (l.composition === "studio" || (!l.composition && l.background.look === "plain"));
+  return podium ? { ...f, float: false, product: { ...f.product, base: Math.round(f.product.base - PODIUM * f.h) } } : f;
+}
 
 /** How layer 1 is made: painted by AI, or drawn from the brand's colors. Versions made before also have "photo": the store's photo as the backdrop. */
 export type Look = "scene" | "plain";
@@ -164,13 +174,30 @@ export const LOOKS: Record<Look, { label: string; hint: string }> = {
   plain: { label: "Brand color", hint: "Clean, no AI" },
 };
 
-/** The brand-color backdrop, drawn in code from the brand's own colors. */
-export type Backdrop = "studio" | "aura" | "deep" | "bold";
+/** The backdrop drawn in code, in the brand's own colors (or the photo's, see Tones); Matte paper is ivory whatever they are. */
+export type Backdrop = "paper" | "studio" | "glow" | "aura" | "deep" | "bold" | "spot" | "block" | "pedestal" | "geo";
 export const BACKDROPS: Record<Backdrop, { label: string; hint: string }> = {
-  studio: { label: "Studio", hint: "Paper backdrop, soft light" },
-  aura: { label: "Aura", hint: "Brand colors, softly blended" },
-  deep: { label: "Deep", hint: "Dark and moody" },
-  bold: { label: "Bold", hint: "All brand color" },
+  paper: { label: "Matte paper", hint: "Warm ivory sweep" },
+  studio: { label: "Soft studio", hint: "Tinted paper, soft light" },
+  glow: { label: "Radial glow", hint: "Light behind the product" },
+  aura: { label: "Aura", hint: "Colors softly blended" },
+  deep: { label: "Midnight", hint: "Dark and moody" },
+  bold: { label: "Bold", hint: "All one color" },
+  spot: { label: "Spotlight", hint: "A beam on a dark stage" },
+  block: { label: "Color block", hint: "An arch of solid color" },
+  pedestal: { label: "Pedestal", hint: "The product on a podium" },
+  geo: { label: "Geometric", hint: "Crisp shapes" },
+};
+
+/** An option set's keys, for a schema's enum. */
+export const keys = <T extends string>(o: Record<T, unknown>) => Object.keys(o) as [T, ...T[]];
+
+/** Where a drawn backdrop takes its colors from. */
+export type Tones = "brand" | "photo" | "blend";
+export const TONES: Record<Tones, { label: string; hint: string }> = {
+  brand: { label: "Brand colors", hint: "From the brand kit" },
+  photo: { label: "Photo colors", hint: "The product's own" },
+  blend: { label: "Blended", hint: "Brand and product mixed" },
 };
 
 /** How the product is shown, on either look: on its own, or the store's photos as prints. */
@@ -235,6 +262,8 @@ export interface Layers {
     look?: Look | "photo";
     blur?: number;
     backdrop?: Backdrop;
+    /** The palette's source when not the brand kit: the product photo's colors, or both blended. */
+    tones?: Exclude<Tones, "brand">;
     card?: Card;
     palette?: Palette;
     /** The store photo a Detail or Poster shows: a new background for it keeps the same photo. */
@@ -383,7 +412,7 @@ export function textBottom(copy: Layers["copy"], f: Frame = INTERSTITIAL) {
 export const offerBadge = (f: Frame) => ({ height: Math.round(f.body * 1.4), gap: Math.round(f.body * 0.6), font: Math.round(f.body * 0.8) });
 
 /** The store's photos shown as prints instead of the product on its own. A brand ad has none. */
-export const printed = (l: Layers) => !!l.product && !!l.background.card && l.background.card !== "cutout";
+export const printed = (l: { product: object | null; background: { card?: Card } }) => !!l.product && !!l.background.card && l.background.card !== "cutout";
 
 /** The scene's blur: the marketer's, otherwise the default for how the product sits in it. A brand color or a brand ad stays sharp. */
 export function blurOf(l: Layers) {

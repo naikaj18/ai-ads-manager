@@ -19,6 +19,9 @@ export const readableOn = (bg: string) => (contrast(bg, "#111111") >= contrast(b
 export const textOn = (bg: string, preferred: string | null) =>
   preferred && contrast(bg, preferred) >= 4.5 ? preferred : readableOn(bg);
 
+/** How far apart two colors are, channel by channel. */
+export const far = (x: string, y: string) => Math.hypot(...[1, 3, 5].map((i) => parseInt(x.slice(i, i + 2), 16) - parseInt(y.slice(i, i + 2), 16)));
+
 /** `a` moved toward `b` by t (0 to 1). */
 export const mix = (a: string, b: string, t: number) =>
   "#" + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, "0")).join("");

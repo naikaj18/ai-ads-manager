@@ -29,16 +29,19 @@ import {
   posterHeadline,
   printed,
   productBox,
+  TONES,
   type Backdrop,
   type Card,
   type Format,
   type Hidden,
   type Layers,
   type Look,
+  type Tones,
 } from "@/features/composer/layers";
+import { mainOf } from "@/features/composer/backdrop";
 import { render } from "@/features/composer/render";
-import { aroundPrompt, backgroundPrompt, canvas, paintAround, paintBackground, plainBackground, sweep } from "@/features/image/background";
-import { DESIGNS, detailBand, editorialPrint, findDetail, IVORY, WARM } from "@/features/image/composition";
+import { aroundPrompt, backgroundPrompt, canvas, paintAround, paintBackground, photoPalette, plainBackground } from "@/features/image/background";
+import { DESIGNS, detailBand, editorialPrint, findDetail, WARM } from "@/features/image/composition";
 import { critique } from "@/features/image/critic";
 import { findHero, type Hero } from "@/features/image/hero";
 import { cutout, fetchPhoto as loadPhoto } from "@/features/image/photo";
@@ -155,7 +158,7 @@ export async function compose(l: Layers, photos: string[], product: string) {
           .then((png) => sharp(png).resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true }).png().toBuffer())
           .catch((e) => (console.error("cutting out the store photo again failed", e), undefined))
       : undefined;
-  if (l.composition === "studio") return { background: await sweep(chosen ?? IVORY, f), prints: await recut(), ai: false, layers: on(chosen ?? IVORY) };
+  if (l.composition === "studio") return { background: await plainBackground(l), prints: await recut(), ai: false, layers: on(mainOf(l)) };
   if (l.composition === "editorial") return { background: await canvas(chosen ?? WARM, f), prints: await editorialPrint(await fetchPhoto(photos[0]), f.photo!), ai: false, layers: on(chosen ?? WARM) };
   // Ads made before Poster keep their Spotlight: the whole product cut out on a band of the brand color, the copy below.
   if (l.composition === "spotlight") return { background: await canvas(brand, f, mix(brand, "#ffffff", 0.78)), prints: await recut(), ai: false, layers: on(brand) };
@@ -311,6 +314,7 @@ export interface Refinement {
   price?: Layers["price"];
   look?: Look;
   backdrop?: Backdrop;
+  tones?: Tones;
   card?: Card;
   format?: Format;
   /** From the layout editor; null puts every part back where the format puts it. */
@@ -324,6 +328,14 @@ export interface Refinement {
   /** From feedback: the parts left out, and a solid background color (null: the ad's own background again). */
   hide?: Hidden[];
   canvas?: string | null;
+}
+
+/** A drawn backdrop's palette: the brand kit's, the product photo's own colors, or the two halfway between. */
+async function paletteFor(supabase: Db, l: Layers, kit: Partial<Kit>, tones: Tones) {
+  const brand = paletteOf(kit) ?? { primary: l.style.cta, accent: null, secondary: null };
+  if (tones === "brand" || !l.product) return brand;
+  const photo = await photoPalette(await get(supabase, l.product.path));
+  return tones === "photo" ? photo : { primary: mix(brand.primary, photo.primary, 0.5), accent: photo.primary, secondary: brand.accent };
 }
 
 /**
@@ -347,27 +359,30 @@ export async function refine(supabase: Db, adId: string, asked: Refinement) {
   };
   if (feedback) saved(await supabase.from("feedback").insert({ variant_id: parent.id, text: feedback }));
   const r = feedback ? await revise(own, await feedbackFor(supabase, adId), parent.kit.voice?.value ?? null) : null;
-  const { price, look: lookAsked, backdrop, card, format, place, colors = {}, blur, offer, hide, canvas }: Refinement = {
+  const { price, look: lookAsked, backdrop, tones, card, format, place, colors = {}, blur, offer, hide, canvas }: Refinement = {
     ...r?.settings,
     ...Object.fromEntries(Object.entries(asked).filter(([, v]) => v !== undefined)),
   };
   const recanvased = canvas !== undefined && (canvas ?? undefined) !== parent.layers.background.canvas;
-  // A solid color shows on a flat background: an AI-scene ad gets the brand-color look for it.
-  const look = lookAsked ?? (recanvased && canvas && !own.composition && (own.background.look ?? "scene") === "scene" ? "plain" : undefined);
+  const rebackdropped = backdrop !== undefined && backdrop !== parent.layers.background.backdrop;
+  const retoned = tones !== undefined && tones !== (parent.layers.background.tones ?? "brand");
+  // A solid color or a drawn backdrop isn't painted: an AI-scene ad gets the brand-color look for it.
+  const drawn = (recanvased && !!canvas) || rebackdropped || retoned;
+  const look = lookAsked ?? (drawn && !own.composition && (own.background.look ?? "scene") === "scene" ? "plain" : undefined);
   const repriced = price !== undefined && !same(price, parent.layers.price);
   const relooked = look !== undefined && look !== (parent.layers.background.look ?? "scene");
   const reformatted = format !== undefined && format !== (parent.layers.format ?? "interstitial");
-  const rebackdropped = backdrop !== undefined && backdrop !== parent.layers.background.backdrop;
   const recarded = card !== undefined && card !== parent.layers.background.card;
-  const relook = relooked || reformatted || rebackdropped || recarded;
+  // Studio draws any backdrop in its own layout.
+  const relook = relooked || reformatted || (rebackdropped && own.composition !== "studio") || recarded;
   const placed = place !== undefined && !same(place, parent.layers.place);
   const restyled = (Object.keys(colors) as (keyof typeof colors)[]).filter((k) => colors[k] !== parent.layers.style[k]);
   const reblurred = blur !== undefined && blur !== blurOf(parent.layers);
   const reoffered = offer !== undefined && offer !== (parent.layers.copy.offer ?? "");
   const hidden = hide ?? parent.layers.hide ?? [];
   const toggled = (Object.keys(HIDDEN) as Hidden[]).filter((p) => hidden.includes(p) !== !!parent.layers.hide?.includes(p));
-  // New pixels: a canvas color, or shadows painted into the scene or the prints.
-  const repixeled = recanvased || (toggled.includes("shadow") && (!!parent.layers.background.grounded || printed(parent.layers)));
+  // New pixels: a canvas color, a backdrop or its colors, or shadows painted into the scene or the prints.
+  const repixeled = recanvased || rebackdropped || retoned || (toggled.includes("shadow") && (!!parent.layers.background.grounded || printed(parent.layers)));
   let layers: Layers = {
     ...own,
     copy: { ...own.copy, offer: reoffered ? offer || undefined : own.copy.offer },
@@ -378,8 +393,11 @@ export async function refine(supabase: Db, adId: string, asked: Refinement) {
       backdrop: backdrop ?? own.background.backdrop,
       card: card ?? own.background.card,
       // Versions made before palettes were kept take the brand's from its kit.
-      palette: own.background.palette ?? paletteOf(parent.kit),
+      palette: retoned ? await paletteFor(supabase, own, parent.kit, tones) : (own.background.palette ?? paletteOf(parent.kit)),
+      ...(retoned && { tones: tones === "brand" ? undefined : tones }),
       ...(reblurred && { blur }),
+      // A drawn backdrop or its colors replace a solid color, unless one is asked for too.
+      ...((rebackdropped || retoned) && { canvas: undefined }),
       ...(recanvased && { canvas: canvas ?? undefined }),
     },
     format: format ?? own.format,
@@ -396,6 +414,7 @@ export async function refine(supabase: Db, adId: string, asked: Refinement) {
     ...(repriced ? [price ? "Your price" : "Price tag hidden"] : []),
     ...(relooked ? [`Background: ${LOOKS[look!].label}`] : []),
     ...(rebackdropped ? [`Backdrop: ${BACKDROPS[backdrop!].label}`] : []),
+    ...(retoned ? [`Colors: ${TONES[tones!].label}`] : []),
     ...(recarded ? [`Product: ${CARDS[card!].label}`] : []),
     ...(reformatted ? [`Format: ${FRAMES[format!].label}`] : []),
     ...(placed ? [place ? "Your layout" : "Layout reset"] : []),
@@ -462,14 +481,23 @@ export async function setPhoto(supabase: Db, adIds: string[], src: string) {
       const parent = await newest(supabase, adId, true);
       const l = parent.layers;
       if (!l.product) return;
+      const product = { ...l.product, path: hero.path, kind: hero.kind, bleed: hero.bleed, src, box: undefined };
+      // A backdrop in the photo's colors takes the new photo's.
+      const tones = l.background.tones;
+      const recolored = !!tones && (l.background.look === "plain" || !!l.composition);
       const layers: Layers = {
         ...l,
-        product: { ...l.product, path: hero.path, kind: hero.kind, bleed: hero.bleed, src, box: undefined },
+        product,
         // Detail and Poster show their photo from its source.
-        background: { ...l.background, prints: undefined, ...((l.composition === "detail" || l.composition === "poster") && { source: src }) },
+        background: {
+          ...l.background,
+          prints: undefined,
+          ...((l.composition === "detail" || l.composition === "poster") && { source: src }),
+          ...(recolored && { palette: await paletteFor(supabase, { ...l, product }, parent.kit, tones) }),
+        },
         place: l.place && { ...l.place, product: undefined },
       };
-      await (l.composition === "studio" || (!l.composition && !l.background.grounded && !printed(l)) ? redraw : repaint)(supabase, parent, layers, "Your product photo");
+      await (!recolored && (l.composition === "studio" || (!l.composition && !l.background.grounded && !printed(l))) ? redraw : repaint)(supabase, parent, layers, "Your product photo");
     }),
   );
   await track(supabase, "photo_chosen", { ads: adIds.length });

@@ -4,10 +4,9 @@ import { z } from "zod";
 import { MODELS } from "@/adapters/llm";
 import { readableOn } from "@/core/color";
 import { onGoogleFonts } from "@/features/composer/fonts";
-import { BACKDROPS, blurOf, CARDS, FRAMES, HIDDEN, LOOKS, MAX_BLUR, tidyHeadline, type Layers } from "@/features/composer/layers";
+import { BACKDROPS, blurOf, CARDS, FRAMES, HIDDEN, keys, LOOKS, MAX_BLUR, tidyHeadline, TONES, type Layers } from "@/features/composer/layers";
 import type { Refinement } from "./generate";
 
-const keys = <T extends string>(o: Record<T, unknown>) => Object.keys(o) as [T, ...T[]];
 const unasked = "Empty unless the newest feedback asks for it.";
 const hex = z.string().describe(`#rrggbb. ${unasked}`);
 const font = z.string().describe(`A Google Fonts family, e.g. "Playfair Display". ${unasked}`);
@@ -26,7 +25,13 @@ const Revision = z.object({
     .boolean()
     .describe("True only when the background picture must be painted anew: another setting, objects in it, its light or mood, 'try again'. False for anything else, a solid color included."),
   look: z.enum(keys(LOOKS)).nullable().describe("Only when the marketer asks to switch: scene (painted by AI) or plain (the brand's colors, no AI). Otherwise null."),
-  backdrop: z.enum(keys(BACKDROPS)).nullable().describe("A brand-color background's style, only when asked: studio (paper sweep), aura (soft blend), deep (dark), bold (all brand color). Otherwise null."),
+  backdrop: z
+    .enum(keys(BACKDROPS))
+    .nullable()
+    .describe(
+      "A drawn background's style, only when asked: paper (warm ivory sweep), studio (tinted paper sweep), glow (radial light behind the product), aura (soft color blend), deep (midnight, dark), bold (all one color), spot (spotlight beam on a dark stage), block (an arch of solid color), pedestal (the product on a podium), geo (crisp geometric shapes). Otherwise null.",
+    ),
+  tones: z.enum(keys(TONES)).nullable().describe("Where a drawn background takes its colors, only when asked: brand (the brand kit), photo (the product's own colors), blend (both mixed). Otherwise null."),
   product: z.enum(keys(CARDS)).nullable().describe("How the product shows, only when asked: cutout (on its own), print (one framed photo), tilted (a print slightly turned), fan (up to three photos). Otherwise null."),
   format: z.enum(keys(FRAMES)).nullable().describe("Another placement, only when asked: interstitial (full screen), story, feed (4:5) or landscape (1.91:1). Otherwise null."),
   canvas: z.string().describe(`A solid background color as #rrggbb, or "default" for the ad's own background again. ${unasked}`),
@@ -75,6 +80,7 @@ export async function revise(l: Layers, feedback: string[], voice: string | null
       productScale: l.product?.scale ?? 1,
       look: l.background.look ?? "scene",
       backdrop: l.background.backdrop ?? null,
+      tones: l.background.tones ?? "brand",
       product: l.product ? (l.background.card ?? "cutout") : null,
       format: l.format ?? "interstitial",
       canvas: l.background.canvas ?? "default",
@@ -94,6 +100,7 @@ export async function revise(l: Layers, feedback: string[], voice: string | null
   const settings: Refinement = {
     look: output.look ?? undefined,
     backdrop: output.backdrop ?? undefined,
+    tones: output.tones ?? undefined,
     card: output.product ?? undefined,
     format: output.format ?? undefined,
     canvas: output.canvas === "default" ? null : color(output.canvas),

@@ -9,10 +9,12 @@ interface Props<T extends string> {
   defaultValue: T;
   onChange?: (value: T) => void;
   disabled?: boolean;
+  /** A small picture of each option, as an image URL. */
+  preview?: (value: T) => string;
 }
 
 /** One choice among a few labeled options: the ad's background or its format. */
-export function OptionPicker<T extends string>({ label, options, name, defaultValue, onChange, disabled }: Props<T>) {
+export function OptionPicker<T extends string>({ label, options, name, defaultValue, onChange, disabled, preview }: Props<T>) {
   const [value, setValue] = useState(defaultValue);
   const keys = Object.keys(options) as T[];
   return (
@@ -29,10 +31,13 @@ export function OptionPicker<T extends string>({ label, options, name, defaultVa
             setValue(key);
             onChange?.(key);
           }}
-          className={`rounded-xl border px-3 py-2 text-left transition disabled:opacity-60 ${value === key ? "border-ink bg-ink text-paper" : "border-line bg-card hover:border-ink"}`}
+          className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition disabled:opacity-60 ${value === key ? "border-ink bg-ink text-paper" : "border-line bg-card hover:border-ink"}`}
         >
-          <span className="block text-sm font-medium">{options[key].label}</span>
-          <span className={`block text-xs ${value === key ? "text-paper/70" : "text-subtle"}`}>{options[key].hint}</span>
+          {preview && <img src={preview(key)} alt="" className="h-11 w-[25px] shrink-0 rounded-md object-cover ring-1 ring-black/10" />}
+          <span className="min-w-0">
+            <span className="block text-sm font-medium">{options[key].label}</span>
+            <span className={`block text-xs ${value === key ? "text-paper/70" : "text-subtle"}`}>{options[key].hint}</span>
+          </span>
         </button>
       ))}
     </div>

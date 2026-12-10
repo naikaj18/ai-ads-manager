@@ -11,7 +11,7 @@ import { CreativeDirector } from "@/features/agent/chat";
 import { loadChat } from "@/features/agent/chat-store";
 import type { Angle } from "@/features/brief";
 import { NewBriefButton } from "@/features/brief/new-brief-button";
-import type { Layers } from "@/features/composer/layers";
+import { paletteOf, type Layers } from "@/features/composer/layers";
 import type { Hero } from "@/features/image/hero";
 import { AdTile } from "@/features/studio/ad-tile";
 import { PhotoStrip } from "@/features/studio/photo-strip";
@@ -68,6 +68,9 @@ async function Studio({ params, searchParams }: PageProps<"/studio/[id]">) {
           // A store-photo version (made before prints) shows as its prints on the brand color.
           look: l.background.look === "photo" ? "plain" : (l.background.look ?? "scene"),
           backdrop: l.background.backdrop,
+          tones: l.background.tones,
+          // Versions made before palettes were kept have the brand's.
+          scheme: { composition: l.composition, format: l.format, background: { palette: l.background.palette ?? paletteOf(c.brands.kit as Partial<Kit>), canvas: l.background.canvas, backdrop: l.background.backdrop, card: l.background.card, look: l.background.look }, style: { cta: l.style.cta }, product: l.product && { kind: l.product.kind, bleed: l.product.bleed } },
           card: l.background.card ?? (l.background.look === "photo" ? "print" : undefined),
           composition: l.composition,
           hasProduct: !!l.product,

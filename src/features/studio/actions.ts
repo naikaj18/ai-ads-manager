@@ -5,7 +5,7 @@ import { track } from "@/adapters/db/events";
 import { db, saved } from "@/adapters/db/server";
 import { guard } from "@/adapters/guard";
 import { signedUrls } from "@/adapters/storage";
-import { MAX_BLUR, type Layers } from "@/features/composer/layers";
+import { BACKDROPS, keys, MAX_BLUR, TONES, type Layers } from "@/features/composer/layers";
 import { drawnOf, refine, retry, setPhoto } from "./generate";
 
 const id = z.string().uuid();
@@ -22,7 +22,8 @@ const Refinement = z.object({
     .nullable()
     .optional(),
   look: z.enum(["scene", "plain"]).optional(),
-  backdrop: z.enum(["studio", "aura", "deep", "bold"]).optional(),
+  backdrop: z.enum(keys(BACKDROPS)).optional(),
+  tones: z.enum(keys(TONES)).optional(),
   card: z.enum(["cutout", "print", "tilted", "fan"]).optional(),
   format: z.enum(["interstitial", "story", "feed", "landscape"]).optional(),
   place: z
