@@ -37,8 +37,8 @@ import {
   type Look,
 } from "@/features/composer/layers";
 import { render } from "@/features/composer/render";
-import { aroundPrompt, backgroundPrompt, canvas, paintAround, paintBackground, plainBackground } from "@/features/image/background";
-import { banded, DESIGNS, detailBand, editorialPrint, findDetail, IVORY, STUDIO_PROMPT, WARM } from "@/features/image/composition";
+import { aroundPrompt, backgroundPrompt, canvas, paintAround, paintBackground, plainBackground, sweep } from "@/features/image/background";
+import { DESIGNS, detailBand, editorialPrint, findDetail, IVORY, WARM } from "@/features/image/composition";
 import { critique } from "@/features/image/critic";
 import { findHero, type Hero } from "@/features/image/hero";
 import { cutout, fetchPhoto as loadPhoto } from "@/features/image/photo";
@@ -139,10 +139,10 @@ async function paintScene(supabase: Db, chosen: Layers, feedback: string[], phot
 }
 
 /**
- * Layer 1 and the product layer of a composition. Only Studio's empty backdrop is painted, unless the marketer asked for
- * a solid color; the product is always the store's own pixels: the cut-out, its own close-up, or the photo whole.
+ * Layer 1 and the product layer of a composition, all drawn in code: a canvas or Studio's paper sweep, in the marketer's
+ * color when they chose one. The product is always the store's own pixels: the cut-out, its own close-up, or the photo whole.
  */
-export async function compose(l: Layers, feedback: string[], photos: string[], product: string) {
+export async function compose(l: Layers, photos: string[], product: string) {
   const f = frameOf(l);
   const chosen = l.background.canvas;
   const brand = chosen ?? l.background.palette?.primary ?? l.style.cta;
@@ -155,15 +155,7 @@ export async function compose(l: Layers, feedback: string[], photos: string[], p
           .then((png) => sharp(png).resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true }).png().toBuffer())
           .catch((e) => (console.error("cutting out the store photo again failed", e), undefined))
       : undefined;
-  if (l.composition === "studio" && chosen) return { background: await canvas(chosen, f), prints: await recut(), ai: false, layers: on(chosen) };
-  if (l.composition === "studio") {
-    const prompt = [STUDIO_PROMPT, feedback.length ? `The marketer asked for these changes to earlier versions:\n- ${feedback.join("\n- ")}` : ""].filter(Boolean).join("\n");
-    const painted = await paintBackground(prompt, f)
-      .then(async (b) => (await banded(b) ? Promise.reject(new Error("The backdrop came back in bands.")) : b))
-      .catch((e) => (console.error("studio backdrop failed, using the ivory canvas", e), explain(e)));
-    if (Buffer.isBuffer(painted)) return { background: painted, prints: await recut(), ai: true, layers: on(IVORY) };
-    return { background: await canvas(IVORY, f), prints: await recut(), ai: false, layers: on(IVORY), note: `No AI backdrop, so this version uses a plain ivory canvas. ${painted}` };
-  }
+  if (l.composition === "studio") return { background: await sweep(chosen ?? IVORY, f), prints: await recut(), ai: false, layers: on(chosen ?? IVORY) };
   if (l.composition === "editorial") return { background: await canvas(chosen ?? WARM, f), prints: await editorialPrint(await fetchPhoto(photos[0]), f.photo!), ai: false, layers: on(chosen ?? WARM) };
   // Ads made before Poster keep their Spotlight: the whole product cut out on a band of the brand color, the copy below.
   if (l.composition === "spotlight") return { background: await canvas(brand, f, mix(brand, "#ffffff", 0.78)), prints: await recut(), ai: false, layers: on(brand) };
@@ -197,7 +189,9 @@ async function paintVariant(supabase: Db, id: string) {
     // The ad's own photo first: its prints, Editorial's frame and Studio's cut-out are made from it.
     const photos = [...new Set([planned.product?.src, hero?.src, ...images.map((i) => i.src)].filter((src) => !!src))] as string[];
     const feedback = await feedbackFor(supabase, v.ad_id);
-    const { background: painted, prints: framed, ai, layers: l, note } = planned.composition ? await compose(planned, feedback, photos, v.ads.products?.title ?? "") : await paintScene(supabase, planned, feedback, photos);
+    const made = planned.composition ? await compose(planned, photos, v.ads.products?.title ?? "") : await paintScene(supabase, planned, feedback, photos);
+    const { background: painted, prints: framed, ai, layers: l } = made;
+    const note = "note" in made ? made.note : null;
     const base = `${v.workspace_id}/${id}`;
     // Kept to redraw later versions: a JPEG is a tenth of the PNG's size; prints keep their transparency.
     const background = await sharp(painted).flatten({ background: "#ffffff" }).jpeg({ quality: 92 }).toBuffer();
@@ -426,10 +420,10 @@ export async function refine(supabase: Db, adId: string, asked: Refinement) {
     ];
     return track(supabase, "copy_edited", { adId, fields });
   }
-  // Only Studio paints its backdrop, and an empty one: a composition whose background must change becomes an AI-scene ad
-  // (Studio only for a setting or objects), painted around a clean cut-out of the product when there is one so the scene
-  // shows beside it. What the marketer asked to see behind a store photo is blurred lightly enough to recognize.
-  const flat = r.repaint && layers.composition && (layers.composition !== "studio" || r.objects) ? layers.composition : null;
+  // Compositions are drawn in code: one whose background must be painted becomes an AI-scene ad, painted around a clean
+  // cut-out of the product when there is one so the scene shows beside it. What the marketer asked to see behind a store
+  // photo is blurred lightly enough to recognize.
+  const flat = r.repaint && layers.composition ? layers.composition : null;
   const background = { ...layers.background, prompt: r.scene, ...(flat && { look: "scene" as const, card: layers.product?.kind === "cutout" ? ("cutout" as const) : layers.background.card }) };
   const blurAsked = r.scene !== layers.background.prompt && (background.look ?? "scene") === "scene" && background.blur === undefined && printed({ ...layers, background });
   layers = {

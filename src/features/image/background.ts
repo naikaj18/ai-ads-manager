@@ -2,6 +2,7 @@ import "server-only";
 import { generateText } from "ai";
 import sharp, { type Sharp } from "sharp";
 import { MODELS } from "@/adapters/llm";
+import { mix } from "@/core/color";
 import { backdropSvg } from "@/features/composer/backdrop";
 import { frameOf, type Box, type Frame, type Layers } from "@/features/composer/layers";
 
@@ -125,6 +126,22 @@ const grained = async (base: Sharp, f: Frame) =>
 
 /** The no-AI background: the brand's backdrop, or the solid color the marketer asked for. */
 export const plainBackground = (l: Layers) => (l.background.canvas ? canvas(l.background.canvas, frameOf(l)) : grained(sharp(Buffer.from(backdropSvg(l))), frameOf(l)));
+
+/**
+ * Studio's backdrop, drawn: a paper sweep in one color, lighter on the wall behind the product, a soft bend into the
+ * floor and darker corners, with grain. A gradient needs no AI.
+ */
+export const sweep = (color: string, f: Frame) => {
+  const [tint, shade] = [(t: number) => mix(color, "#ffffff", t), (t: number) => mix(color, "#000000", t)];
+  return grained(
+    sharp(
+      Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${f.w}" height="${f.h}"><defs><linearGradient id="w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${shade(0.08)}"/><stop offset="0.42" stop-color="${tint(0.3)}"/><stop offset="0.62" stop-color="${color}"/><stop offset="0.72" stop-color="${shade(0.07)}"/><stop offset="0.86" stop-color="${tint(0.12)}"/><stop offset="1" stop-color="${color}"/></linearGradient><radialGradient id="l" cx="0.5" cy="0.5" r="0.55"><stop offset="0" stop-color="#ffffff" stop-opacity="0.4"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient><radialGradient id="v" r="0.85"><stop offset="0.55" stop-color="${shade(0.4)}" stop-opacity="0"/><stop offset="1" stop-color="${shade(0.4)}" stop-opacity="0.28"/></radialGradient></defs><rect width="100%" height="100%" fill="url(#w)"/><rect width="100%" height="100%" fill="url(#l)"/><rect width="100%" height="100%" fill="url(#v)"/></svg>`,
+      ),
+    ),
+    f,
+  );
+};
 
 /** A composition's solid canvas; with upper, that color down to where the product stands. */
 export const canvas = (color: string, f: Frame, upper?: string) =>
