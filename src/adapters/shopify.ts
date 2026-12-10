@@ -41,7 +41,8 @@ function toProduct(origin: string, p: ShopifyProduct): StoreProduct {
     price,
     compareAtPrice: compare && price && compare > price ? compare : null,
     available: p.variants.some((v) => v.available),
-    images: p.images.slice(0, 8).map(({ src, width, height }) => ({ src, width, height })),
+    // Every photo is kept as a link for the marketer to choose from; only the first few are ever downloaded and analysed.
+    images: p.images.slice(0, 40).map(({ src, width, height }) => ({ src, width, height })),
   };
 }
 

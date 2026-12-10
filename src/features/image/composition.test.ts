@@ -5,7 +5,8 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/features/brief", () => ({ clean: (s: string) => s }));
 const model = vi.hoisted(() => ({ answer: { photo: -1, feature: "", same: false } }));
 vi.mock("ai", () => ({ generateText: async () => ({ output: model.answer }), Output: { object: (o: unknown) => o } }));
-const { banded, bandFit, detailBand, findDetail } = await import("./composition");
+const { bandFit, detailBand, findDetail } = await import("./composition");
+const { sweep } = await import("./background");
 
 const band = { left: 0, top: 740, width: 1080, height: 920 };
 const svg = (w: number, h: number, body: string) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">${body}</svg>`)).png().toBuffer();
@@ -47,11 +48,18 @@ describe("findDetail", () => {
   });
 });
 
-describe("banded", () => {
-  it("rejects a backdrop painted as flat panels, accepts a smooth sweep", async () => {
-    const panels = await svg(1080, 1920, `<rect width="1080" height="1920" fill="#efe9df"/><rect y="640" width="1080" height="800" fill="#e2d6c4"/>`);
-    const sweep = await svg(1080, 1920, `<defs><linearGradient id="g" x2="0" y2="1"><stop offset="0" stop-color="#f4efe6"/><stop offset="1" stop-color="#e4d9c8"/></linearGradient></defs><rect width="1080" height="1920" fill="url(#g)"/>`);
-    expect(await banded(panels)).toBe(true);
-    expect(await banded(sweep)).toBe(false);
+describe("Studio's sweep", () => {
+  it("is drawn smoothly in the frame's size and the chosen color: no bands, lighter behind the product than in the corners", async () => {
+    const f = { w: 1080, h: 1920 } as Parameters<typeof sweep>[1];
+    const img = await sweep("#ebe1cf", f);
+    const { width, height } = await sharp(img).metadata();
+    expect([width, height]).toEqual([1080, 1920]);
+    const rows = await sharp(img).resize(1, 480, { fit: "fill" }).greyscale().raw().toBuffer();
+    expect(rows.subarray(20, 460).every((v, i, mid) => i === 0 || Math.abs(v - mid[i - 1]) <= 3)).toBe(true);
+    // stats() reads the whole image whatever extract() says: cut the region out first.
+    const at = async (left: number, top: number) => (await sharp(await sharp(img).extract({ left, top, width: 40, height: 40 }).toBuffer()).stats()).channels[0].mean;
+    expect(await at(520, 900)).toBeGreaterThan(await at(0, 0));
+    const navy = (await sharp(await sweep("#1b2a4a", f)).stats()).channels;
+    expect(navy[2].mean).toBeGreaterThan(navy[0].mean);
   });
 });

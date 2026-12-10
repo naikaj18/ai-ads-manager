@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { db } from "@/adapters/db/server";
 import { signedUrls } from "@/adapters/storage";
 import { explain } from "@/core/errors";
+import type { ProductImage } from "@/core/catalog";
 import type { Kit } from "@/core/kit";
 import { LiveRefresh } from "@/components/live-refresh";
 import { CreativeDirector } from "@/features/agent/chat";
@@ -13,6 +14,7 @@ import { NewBriefButton } from "@/features/brief/new-brief-button";
 import type { Layers } from "@/features/composer/layers";
 import type { Hero } from "@/features/image/hero";
 import { AdTile } from "@/features/studio/ad-tile";
+import { PhotoStrip } from "@/features/studio/photo-strip";
 import { RefineDrawer } from "@/features/studio/refine-drawer";
 import { busy, nameOf, shown, type AdView } from "@/features/studio/types";
 import { AppHeader } from "../../app-header";
@@ -26,7 +28,7 @@ async function Studio({ params, searchParams }: PageProps<"/studio/[id]">) {
   const supabase = await db();
   const { data: c, error } = await supabase
     .from("campaigns")
-    .select("id, name, status, brand_id, created_at, brands!inner(kit), products(title, hero)")
+    .select("id, name, status, brand_id, created_at, brands!inner(kit), products(title, hero, images)")
     .eq("id", id)
     .neq("status", "archived")
     .maybeSingle();
@@ -44,6 +46,7 @@ async function Studio({ params, searchParams }: PageProps<"/studio/[id]">) {
   const paths = (rows ?? []).flatMap((a) => a.variants.flatMap((v) => (v.png_path ? [v.png_path] : [])));
   const [view, download] = await Promise.all([signedUrls(supabase, paths), signedUrls(supabase, paths, true)]);
 
+  const main = (c.products?.hero as Hero | null)?.src ?? null;
   const ads: AdView[] = (rows ?? []).map((a) => {
     const sorted = [...a.variants].sort((x, y) => x.created_at.localeCompare(y.created_at));
     return {
@@ -68,6 +71,8 @@ async function Studio({ params, searchParams }: PageProps<"/studio/[id]">) {
           card: l.background.card ?? (l.background.look === "photo" ? "print" : undefined),
           composition: l.composition,
           hasProduct: !!l.product,
+          // Detail and Poster show their source photo; versions made before ads kept their own photo show the product's.
+          photo: l.product ? ((l.composition === "detail" || l.composition === "poster" ? l.background.source : undefined) ?? l.product.src ?? main) : null,
           format: l.format ?? "interstitial",
           issues: ((v.critic as { sceneIssues?: string[] } | null)?.sceneIssues ?? []).slice(0, 3),
           error: v.error,
@@ -136,6 +141,11 @@ async function Studio({ params, searchParams }: PageProps<"/studio/[id]">) {
               </Link>
             </nav>
           </header>
+          <PhotoStrip
+            photos={[...new Set(((c.products?.images ?? []) as ProductImage[]).map((i) => i.src))]}
+            main={main}
+            ads={ads.filter((a) => shown(a)?.hasProduct).map((a) => ({ id: a.id, label: nameOf(a).label, photo: shown(a)!.photo }))}
+          />
           <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
             {listed.map((ad) => (
               <AdTile key={ad.id} ad={ad} index={ads.indexOf(ad)} href={href(ad.id)} />
@@ -156,7 +166,7 @@ async function Studio({ params, searchParams }: PageProps<"/studio/[id]">) {
           />
         </aside>
       </div>
-      {openAd && <RefineDrawer ad={openAd} close={base} productPhoto={(c.products?.hero as Hero | null)?.src ?? null} />}
+      {openAd && <RefineDrawer ad={openAd} close={base} productPhoto={shown(openAd)?.photo ?? main} />}
     </>
   );
 }

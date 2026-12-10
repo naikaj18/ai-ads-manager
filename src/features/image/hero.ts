@@ -60,9 +60,9 @@ async function pickBest(photos: Buffer[]) {
 /**
  * Looks at all of a product's photos (stores often put the clean shots last), prefers a white or transparent
  * packshot and cuts it out with its original pixels; or takes the one the marketer `chosen`. Saved once per product
- * and reused by every ad.
+ * and reused by every ad, unless it is only for some ads (`save` false).
  */
-export async function findHero(supabase: Db, product: { id: string; workspace_id: string; images: Json; url: string | null }, chosen?: string): Promise<Hero | null> {
+export async function findHero(supabase: Db, product: { id: string; workspace_id: string; images: Json; url: string | null }, chosen?: string, save = true): Promise<Hero | null> {
   let photos = await fetchAll(chosen ? [chosen] : (product.images as ProductImage[]).map((i) => i.src));
   const widths = await Promise.all(photos.map(async (p) => (await sharp(p.buf).metadata()).width ?? 0));
   // A store without a product feed lists one thumbnail: the product page's photos replace it, kept for Detail's close-ups too.
@@ -78,9 +78,10 @@ export async function findHero(supabase: Db, product: { id: string; workspace_id
     : await sharp(best.buf).resize({ width: 900, withoutEnlargement: true }).png().toBuffer();
   const hero: Hero = { src: best.src, kind: clean.length ? "cutout" : "card", bleed: clean.length > 0 && !whole.length, path: `${product.workspace_id}/products/${product.id}/hero-${Date.now().toString(36)}.png` };
   await put(supabase, hero.path, png);
-  await supabase
-    .from("products")
-    .update({ hero: hero as unknown as Json, ...(larger.length && { images: larger.map(({ src }) => ({ src })) }) })
-    .eq("id", product.id);
+  if (save)
+    await supabase
+      .from("products")
+      .update({ hero: hero as unknown as Json, ...(larger.length && { images: larger.map(({ src }) => ({ src })) }) })
+      .eq("id", product.id);
   return hero;
 }

@@ -18,6 +18,8 @@ export interface VersionView {
   composition?: Composition;
   /** A brand ad has no product to show. */
   hasProduct: boolean;
+  /** The store photo it shows, when known. */
+  photo: string | null;
   format: Format;
   issues: string[];
   /** Why it failed, or what fell back while making it (the logo, the AI scene). */

@@ -25,7 +25,6 @@ const Revision = z.object({
   repaint: z
     .boolean()
     .describe("True only when the background picture must be painted anew: another setting, objects in it, its light or mood, 'try again'. False for anything else, a solid color included."),
-  objects: z.boolean().describe("True when the feedback puts a place or objects in the background (a beach, a Christmas tree), not only its colors, light or mood."),
   look: z.enum(keys(LOOKS)).nullable().describe("Only when the marketer asks to switch: scene (painted by AI) or plain (the brand's colors, no AI). Otherwise null."),
   backdrop: z.enum(keys(BACKDROPS)).nullable().describe("A brand-color background's style, only when asked: studio (paper sweep), aura (soft blend), deep (dark), bold (all brand color). Otherwise null."),
   product: z.enum(keys(CARDS)).nullable().describe("How the product shows, only when asked: cutout (on its own), print (one framed photo), tilted (a print slightly turned), fan (up to three photos). Otherwise null."),

@@ -245,8 +245,9 @@ export interface Layers {
   /**
    * 2 + 3. The store's own photo, cut out or shown as a card, and where it sits once placed. Null for a brand ad.
    * Bleed: the photo cuts the product off (a model cropped at the thighs), so it runs off the bottom of the ad.
+   * Src: the store photo it was prepared from, so each ad keeps its own (versions made before: the product's hero).
    */
-  product: { path: string; kind: "cutout" | "card"; scale: number; box?: Box; bleed?: boolean } | null;
+  product: { path: string; kind: "cutout" | "card"; scale: number; box?: Box; bleed?: boolean; src?: string } | null;
   /** 4. The brand's own logo file; its name when there is none. */
   logo: { path: string | null; name: string };
   /** 5 + 6. Headline, description and button, drawn in code. The offer is the marketer's, shown in a badge above the headline. */
@@ -296,7 +297,7 @@ export function priceTag({ price, compare_at_price: was, currency }: Price): Lay
 export function planLayers(
   kit: Partial<Kit>,
   copy: Copy,
-  product: (Price & { hero: { path: string; kind: "cutout" | "card"; bleed?: boolean } | null }) | null,
+  product: (Price & { hero: { path: string; kind: "cutout" | "card"; bleed?: boolean; src?: string } | null }) | null,
   logoPath: string | null,
   look: Look = "scene",
   format: Format = "interstitial",
@@ -318,7 +319,7 @@ export function planLayers(
       ...(look === "plain" && { backdrop: BACKDROP_ORDER[i % 3] }),
       ...(product?.hero && { card }),
     },
-    product: product?.hero ? { path: product.hero.path, kind: product.hero.kind, scale: 1, bleed: product.hero.bleed } : null,
+    product: product?.hero ? { path: product.hero.path, kind: product.hero.kind, scale: 1, bleed: product.hero.bleed, src: product.hero.src } : null,
     logo: { path: logoPath, name: kit.name?.value ?? "" },
     copy: { headline: copy.headline, description: copy.description, cta: copy.cta, ...(copy.offer && { offer: copy.offer }) },
     price: product ? priceTag(product) : null,

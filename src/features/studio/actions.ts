@@ -6,7 +6,7 @@ import { db, saved } from "@/adapters/db/server";
 import { guard } from "@/adapters/guard";
 import { signedUrls } from "@/adapters/storage";
 import { MAX_BLUR, type Layers } from "@/features/composer/layers";
-import { drawnOf, refine, retry } from "./generate";
+import { drawnOf, refine, retry, setPhoto } from "./generate";
 
 const id = z.string().uuid();
 const spot = z.object({ x: z.number().min(-2000).max(2000), y: z.number().min(-2000).max(2000), scale: z.number().min(0.4).max(2.5) }).optional();
@@ -44,6 +44,14 @@ export async function refineAd(adId: string, input: z.infer<typeof Refinement>) 
   return guard(async () => {
     const { feedback, ...rest } = Refinement.parse(input);
     await refine(await db(), id.parse(adId), { feedback: feedback || undefined, ...rest });
+    refresh();
+  });
+}
+
+/** One of the product's store photos in the given ads of a campaign, each as a new version. */
+export async function applyPhoto(adIds: string[], src: string) {
+  return guard(async () => {
+    await setPhoto(await db(), z.array(id).min(1).max(3).parse(adIds), z.string().url().max(2000).parse(src));
     refresh();
   });
 }

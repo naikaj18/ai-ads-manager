@@ -7,13 +7,8 @@ import { clean } from "@/features/brief";
 import type { Box, Composition } from "@/features/composer/layers";
 import { isPackshot, isWhole } from "./photo";
 
-/** Studio's backdrop: the only pixels image generation makes in the first batch. Without the last line models paint the quiet areas as flat panels. */
-export const STUDIO_PROMPT = [
-  "Vertical 9:16 studio backdrop only. Soft warm ivory tonal gradient, diffuse lighting, restrained texture, quiet upper and lower areas for typography. Empty scene. No objects, apparel, people, furniture, lettering, logos, or graphic elements.",
-  "One continuous seamless backdrop from edge to edge, like a paper sweep: no bands, panels, seams, stripes or blocks of different tone.",
-].join("\n");
-/** Studio's canvas when the backdrop can't be painted. */
-export const IVORY = "#f3eee6";
+/** Studio's paper sweep. */
+export const IVORY = "#ebe1cf";
 /** Editorial's canvas. */
 export const WARM = "#e8e1d5";
 
@@ -44,11 +39,6 @@ export async function editorialPrint(photo: Buffer, box: Box) {
     .toBuffer();
 }
 
-/** A backdrop painted in flat bands anyway: brightness jumps between neighboring rows, away from its top and bottom edges. */
-export async function banded(img: Buffer) {
-  const rows = await sharp(img).resize(1, 480, { fit: "fill" }).greyscale().raw().toBuffer();
-  return rows.subarray(20, 460).some((v, i, mid) => i > 0 && Math.abs(v - mid[i - 1]) > 3);
-}
 
 /** A close-up that only fills Detail's band by trimming more than this share of its width or height is shown whole on the field. */
 export const MAX_TRIM = 0.1;
