@@ -8,6 +8,8 @@ import { guard } from "@/adapters/guard";
 import type { Json } from "@/adapters/db/types";
 import type { ProductImage } from "@/core/catalog";
 import { upcomingMoment } from "@/core/season";
+import { keys } from "@/features/composer/layers";
+import { PRESETS } from "@/features/composer/style";
 import { findHero } from "@/features/image/hero";
 import { editKit } from "@/features/research/kit-edit";
 import { createAds } from "@/features/studio/generate";
@@ -221,6 +223,19 @@ export async function saveKit(brandId: string, input: KitInput) {
     const supabase = await db();
     const edited = await editKit(supabase, id.parse(brandId), { ...kit, logo: logo || undefined });
     await track(supabase, "kit_edited", { brandId, edited });
+    refresh();
+  });
+}
+
+/** The marketer's look for the campaign's ads, in place of the planner's. */
+export async function setLook(campaignId: string, preset: string) {
+  return guard(async () => {
+    const { supabase, campaign } = await draft(campaignId);
+    if (campaign.status !== "brief") throw new Error("These ads are made already: change their look in the studio.");
+    const brief = campaign.brief as unknown as Brief;
+    const next: Brief = { ...brief, pickedLook: z.enum(keys(PRESETS)).parse(preset) };
+    saved(await supabase.from("campaigns").update({ brief: next as unknown as NonNullable<Json> }).eq("id", campaign.id));
+    await track(supabase, "look_set", { campaignId, preset, recommended: preset === brief.look?.preset });
     refresh();
   });
 }

@@ -1,15 +1,62 @@
 "use client";
 import { Maximize, Minus, Plus } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { inkFor, lum } from "@/core/color";
 import { same } from "@/core/same";
 import { backdropSvg, buttonOn } from "@/features/composer/backdrop";
-import { blurOf, FOCUS_SHARP, focusOf, FRAMES, type Box, type Format, type Layers } from "@/features/composer/layers";
+import { blurOf, FOCUS_SHARP, focusOf, FRAMES, inkAreas, type Box, type Format, type Frame, type Layers } from "@/features/composer/layers";
 import { fontNames, Overlay } from "@/features/composer/overlay";
 import type { Loaded } from "./edit-creative";
 import { clamp, limits, targetOf, type Geometry, type LayerId, type Target } from "./geometry";
 
 const KEYS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+export type Preview = ReturnType<typeof usePreview>;
+/**
+ * The background as the renderer will draw it, and the inks of the version as drawn. Drawn in code: the brand backdrop
+ * behind a store photo's prints, or a backdrop changed here; a solid color is a plain fill, except Studio's paper sweep,
+ * which takes it. On a background changed here the copy and logo take the ink the PNG will, read off this preview as the
+ * renderer reads the real one.
+ */
+export function usePreview(l: Layers, base: Layers, g: Geometry) {
+  const bgChanged = !same([l.background.backdrop, l.background.canvas, l.background.look, l.background.palette], [base.background.backdrop, base.background.canvas, base.background.look, base.background.palette]);
+  const drawnAd = l.composition === "studio" || (!l.composition && l.background.look === "plain");
+  const solid = bgChanged && l.composition !== "studio" && l.background.canvas;
+  const backdrop = ((g.photo && (g.prints || l.product?.kind === "cutout")) || (bgChanged && drawnAd && !solid)) && `data:image/svg+xml,${encodeURIComponent(backdropSvg(l))}`;
+  const fill = solid && `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="${solid}"/></svg>`)}`;
+  const inks = useInks(bgChanged ? backdrop || fill || null : null, l, g.f);
+  return { backdrop, solid, drawn: { ...l.drawn!, ...inks } };
+}
+
+function useInks(src: string | null, l: Layers, f: Frame) {
+  const [inks, setInks] = useState<{ ink: string; logoInk: string } | null>(null);
+  const areas = inkAreas(l, f);
+  const key = JSON.stringify([areas.copy, areas.logo]);
+  useEffect(() => {
+    if (!src) return setInks(null);
+    const img = new Image();
+    img.onload = () => {
+      const s = 0.25;
+      const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(f.w * s), height: Math.round(f.h * s) });
+      const ctx = canvas.getContext("2d")!;
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const [ink, logoInk] = [areas.copy, areas.logo].map((b) => {
+        const left = Math.max(0, Math.round(b.left * s));
+        const top = Math.max(0, Math.round(b.top * s));
+        const d = ctx.getImageData(left, top, Math.max(1, Math.min(Math.round(b.width * s), canvas.width - left)), Math.max(1, Math.min(Math.round(b.height * s), canvas.height - top))).data;
+        let sum = 0;
+        for (let i = 0; i < d.length; i += 4) sum += lum(d[i], d[i + 1], d[i + 2]);
+        return inkFor(sum / (d.length / 4));
+      });
+      setInks({ ink, logoInk });
+    };
+    img.src = src;
+  }, [src, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return inks;
+}
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+/** The film grain the PNG gets, as near as a browser draws it. */
+const GRAIN = `url("data:image/svg+xml,${encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='512' height='512'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.45' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='100%' height='100%' filter='url(#n)'/></svg>")}")`;
 export const fontStack = (family: string) => [...fontNames(family), "Inter"].map((n) => `"${n}"`).join(", ") + ", sans-serif";
 const fontLink = (family: string, weight: number) => `https://fonts.googleapis.com/css2?family=${encodeURIComponent(family)}:wght@${weight}&display=swap`;
 /** The layer a click on a part selects: the block's own layer, unless one that shares it is selected already. */
@@ -17,8 +64,8 @@ const layerOf = (t: Target, selected: LayerId): LayerId => (targetOf(selected) =
 
 interface Props {
   l: Layers;
-  /** The saved version: a background changed since is previewed as drawn. */
-  base: Layers;
+  /** The background and inks as they will be drawn. */
+  preview: Preview;
   data: Loaded;
   g: Geometry;
   selected: LayerId;
@@ -33,7 +80,7 @@ interface Props {
 }
 
 /** The ad as it will be drawn, in the brand's fonts: click a layer to select it, drag it, pull its corner to resize it. */
-export function Stage({ l, base, data, g, selected, select, locked, onFormat, sel, setSel, busy }: Props) {
+export function Stage({ l, preview, data, g, selected, select, locked, onFormat, sel, setSel, busy }: Props) {
   const { f } = g;
   const view = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState({ width: 400, height: 640 });
@@ -55,12 +102,7 @@ export function Stage({ l, base, data, g, selected, select, locked, onFormat, se
     setSel((prev) => (same(prev, next) ? prev : next));
   });
 
-  const bgChanged = !same([l.background.backdrop, l.background.canvas, l.background.look], [base.background.backdrop, base.background.canvas, base.background.look]);
-  const drawnAd = l.composition === "studio" || (!l.composition && l.background.look === "plain");
-  // Drawn in code as the renderer draws it: the brand backdrop behind a store photo's prints, or a backdrop changed here.
-  // A solid color is a plain fill, except Studio's paper sweep, which takes it.
-  const solid = bgChanged && l.composition !== "studio" && l.background.canvas;
-  const svg = (g.photo && (g.prints || l.product?.kind === "cutout")) || (bgChanged && drawnAd && !solid);
+  const { backdrop, solid, drawn } = preview;
   const blur = blurOf(l);
   const focus = g.box && focusOf(l, g.box);
   const productSrc = g.photo ? data.background : data.product;
@@ -126,8 +168,8 @@ export function Stage({ l, base, data, g, selected, select, locked, onFormat, se
           }}
         >
           <div id={g.frameId} className="absolute top-0 left-0 origin-top-left overflow-hidden" style={{ width: f.w, height: f.h, transform: `scale(${k})` }}>
-            {svg ? (
-              <img src={`data:image/svg+xml,${encodeURIComponent(backdropSvg(l))}`} alt="" className="absolute inset-0 size-full" />
+            {backdrop ? (
+              <img src={backdrop} alt="" className="absolute inset-0 size-full" />
             ) : solid ? (
               <div className="absolute inset-0" style={{ background: solid }} />
             ) : (
@@ -147,6 +189,7 @@ export function Stage({ l, base, data, g, selected, select, locked, onFormat, se
                 )}
               </>
             )}
+            {!!l.background.grain && l.background.look !== "photo" && <div aria-hidden className="absolute inset-0 mix-blend-soft-light" style={{ backgroundImage: GRAIN, opacity: l.background.grain }} />}
             {l.product && productSrc && !l.hide?.includes("product") && (
               <img
                 src={productSrc}
@@ -168,9 +211,9 @@ export function Stage({ l, base, data, g, selected, select, locked, onFormat, se
               <Overlay
                 l={{ ...l, style: buttonOn(l) }}
                 f={f}
-                ink={l.style.ink ?? l.drawn!.ink}
-                logoInk={l.style.logoInk ?? l.drawn!.logoInk}
-                logo={data.logo ? { src: data.logo, tint: l.drawn!.mono ? (l.style.logoInk ?? l.drawn!.logoInk) : undefined } : null}
+                ink={l.style.ink ?? drawn.ink}
+                logoInk={l.style.logoInk ?? drawn.logoInk}
+                logo={data.logo ? { src: data.logo, tint: drawn.mono ? (l.style.logoInk ?? drawn.logoInk) : undefined } : null}
                 plate={l.drawn!.plate}
                 fonts={{ heading: fontStack(l.style.heading), body: fontStack(l.style.body) }}
                 bind={grab}

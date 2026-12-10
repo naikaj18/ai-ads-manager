@@ -1,11 +1,15 @@
+const channel = (v: number) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+/** WCAG relative luminance of a pixel's 0-255 channels. */
+export const lum = (r: number, g: number, b: number) => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+
 /** WCAG relative luminance of a #rrggbb color. */
 export function luminance(hex: string) {
-  const [r, g, b] = [1, 3, 5].map((i) => {
-    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return lum(r, g, b);
 }
+
+/** The ink drawn on a background of luminance `bg`: white or near-black, whichever stands out more. */
+export const inkFor = (bg: number) => (1.05 / (bg + 0.05) > (bg + 0.05) / 0.05 ? "#ffffff" : "#141414");
 
 export function contrast(a: string, b: string) {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);

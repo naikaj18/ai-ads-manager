@@ -10,7 +10,7 @@ import type { ProductImage } from "@/core/catalog";
 import { contrast, mix } from "@/core/color";
 import { explain } from "@/core/errors";
 import type { Kit } from "@/core/kit";
-import type { Brief } from "@/features/brief";
+import { lookOf, type Brief } from "@/features/brief";
 import { same } from "@/core/same";
 import {
   BACKDROPS,
@@ -19,6 +19,7 @@ import {
   CARDS,
   COMPOSITION_ORDER,
   HIDDEN,
+  keys,
   COMPOSITIONS,
   fitsScene,
   FRAMES,
@@ -36,9 +37,11 @@ import {
   type Hidden,
   type Layers,
   type Look,
+  type Palettes,
   type Tones,
 } from "@/features/composer/layers";
 import { mainOf } from "@/features/composer/backdrop";
+import { lookStyle, styleOf, withStyle, type AdStyle } from "@/features/composer/style";
 import { render } from "@/features/composer/render";
 import { aroundPrompt, backgroundPrompt, canvas, paintAround, paintBackground, photoPalette, plainBackground } from "@/features/image/background";
 import { DESIGNS, detailBand, editorialPrint, findDetail, WARM } from "@/features/image/composition";
@@ -47,6 +50,7 @@ import { findHero, type Hero } from "@/features/image/hero";
 import { untile } from "@/features/image/logo";
 import { cutout, fetchPhoto as loadPhoto } from "@/features/image/photo";
 import { prints } from "@/features/image/prints";
+import { changesOf } from "./editor/changes";
 import { revise } from "./revise";
 
 const asJson = (l: Layers) => l as unknown as NonNullable<Json>;
@@ -148,7 +152,7 @@ async function paintScene(supabase: Db, chosen: Layers, feedback: string[], phot
  * Layer 1 and the product layer of a composition, all drawn in code: a canvas or Studio's paper sweep, in the marketer's
  * color when they chose one. The product is always the store's own pixels: the cut-out, its own close-up, or the photo whole.
  */
-export async function compose(l: Layers, photos: string[], product: string) {
+export async function compose(l: Layers, photos: string[], product: string, kept: Buffer | null = null) {
   const f = frameOf(l);
   const chosen = l.background.canvas;
   const brand = chosen ?? l.background.palette?.primary ?? l.style.cta;
@@ -168,6 +172,8 @@ export async function compose(l: Layers, photos: string[], product: string) {
   // The middle ad: the store's own close-up (the same one again on a new background), else a poster. Never an invented detail.
   const loaded = async () => (await Promise.all(photos.slice(0, 8).map(async (src) => ({ src, buf: await loadPhoto(src) })))).flatMap((p) => (p.buf ? [{ src: p.src, buf: p.buf }] : []));
   const source = l.background.source;
+  // A Detail made before its close-up's address was kept shows that close-up again, from its band: picking one anew may find none and make it a Poster.
+  if (l.composition === "detail" && !source && kept) return { background: await canvas(brand, f), prints: await detailBand(kept, f.photo!), ai: false, layers: on(brand) };
   const close =
     l.composition === "detail"
       ? await (source ? fetchPhoto(source).then((buf) => ({ src: source, buf })) : findDetail(await loaded(), f.photo!, product, `${l.copy.headline} ${l.copy.description}`)).catch((e) => (console.error("detail pick failed", e), null))
@@ -201,7 +207,8 @@ async function paintVariant(supabase: Db, id: string) {
     // The ad's own photo first: its prints, Editorial's frame and Studio's cut-out are made from it.
     const photos = [...new Set([planned.product?.src, hero?.src, ...images.map((i) => i.src)].filter((src) => !!src))] as string[];
     const feedback = await feedbackFor(supabase, v.ad_id);
-    const made = planned.composition ? await compose(planned, photos, v.ads.products?.title ?? "") : await paintScene(supabase, planned, feedback, photos);
+    const kept = planned.composition === "detail" && !planned.background.source && planned.background.prints ? await get(supabase, planned.background.prints).catch(() => null) : null;
+    const made = planned.composition ? await compose(planned, photos, v.ads.products?.title ?? "", kept) : await paintScene(supabase, planned, feedback, photos);
     const { background: painted, prints: framed, ai, layers: l } = made;
     const note = "note" in made ? made.note : null;
     const base = `${v.workspace_id}/${id}`;
@@ -259,7 +266,9 @@ export async function createAds(supabase: Db, campaignId: string) {
     p ? (kept?.kind === "cutout" && (p.images as ProductImage[]).some((i) => i.src === kept.src) ? kept : findHero(supabase, p)) : null,
     ensureLogo(supabase, c.workspace_id, c.brand_id, kit.logo?.value),
   ]);
-  const { angles, moment } = c.brief as unknown as Brief;
+  const brief = c.brief as unknown as Brief;
+  const { angles, moment } = brief;
+  const look = lookOf(brief);
   // Briefs written before one message per campaign had three angles: the first leads.
   const message = { ...angles[0], offer: moment?.offer ?? undefined };
   const { data: ads, error: adsError } = await supabase
@@ -267,16 +276,18 @@ export async function createAds(supabase: Db, campaignId: string) {
     .insert(COMPOSITION_ORDER.map(() => ({ campaign_id: c.id, product_id: p?.id ?? null, angle: angles[0] as unknown as NonNullable<Json> })))
     .select("id");
   if (adsError) throw new Error(adsError.message);
-  const { data: variants, error: vError } = await supabase
-    .from("variants")
-    .insert(
-      ads.map((ad, i) => {
-        const composition = hero ? COMPOSITION_ORDER[i] : undefined;
-        const layers = planLayers(kit, message, p ? { ...p, hero } : null, logo.path, composition === "studio" ? "scene" : "plain", "interstitial", i, composition === "studio" ? "cutout" : "print");
-        return { ad_id: ad.id, layers: asJson({ ...layers, composition }), change_summary: "First version", error: logo.note };
-      }),
-    )
-    .select("id");
+  const rows = await Promise.all(
+    ads.map(async (ad, i) => {
+      const composition = hero ? COMPOSITION_ORDER[i] : undefined;
+      const planned = planLayers(kit, message, p ? { ...p, hero } : null, logo.path, composition === "studio" ? "scene" : "plain", "interstitial", i, composition === "studio" ? "cutout" : "print");
+      // The art direction is put on each ad as its composition allows: Studio draws the look, Detail and Editorial keep their own canvas unless its color is the look.
+      const l = look ? withStyle({ ...planned, composition }, lookStyle(look)) : { ...planned, composition };
+      const tones = l.background.tones;
+      const layers = tones ? { ...l, background: { ...l.background, palette: await paletteFor(supabase, l, kit, tones) } } : l;
+      return { ad_id: ad.id, layers: asJson(layers), change_summary: "First version", error: logo.note };
+    }),
+  );
+  const { data: variants, error: vError } = await supabase.from("variants").insert(rows).select("id");
   if (vError) throw new Error(vError.message);
   saved(await supabase.from("campaigns").update({ status: "generating", name: p?.title ?? "Brand campaign" }).eq("id", c.id));
   paintLater(supabase, variants.map((v) => v.id));
@@ -333,6 +344,8 @@ export interface Refinement {
   colors?: Partial<Pick<Layers["style"], "ink" | "logoInk" | "cta" | "ctaText" | "heading" | "body">>;
   /** The scene's blur from the editor. */
   blur?: number;
+  /** Film grain over the background, 0 to 1: drawn with the ad, so it needs no new background. */
+  grain?: number;
   /** Typed by the marketer; empty removes the badge. */
   offer?: string;
   /** From feedback: the parts left out, and a solid background color (null: the ad's own background again). */
@@ -349,6 +362,23 @@ async function paletteFor(supabase: Db, l: Layers, kit: Partial<Kit>, tones: Ton
   const photo = await photoPalette(await get(supabase, l.product.path));
   return tones === "photo" ? photo : { primary: mix(brand.primary, photo.primary, 0.5), accent: photo.primary, secondary: brand.accent };
 }
+
+export async function palettesOf(supabase: Db, adId: string): Promise<Palettes> {
+  const { layers, kit } = await newest(supabase, adId, true);
+  const [brand, photo, blend] = await Promise.all(keys(TONES).map((t) => paletteFor(supabase, layers, kit, t)));
+  return { brand, photo, blend };
+}
+
+/** An ad in another style, one ad's or a preset, as a new version; none when it has that style already. */
+export async function restyle(supabase: Db, adId: string, s: AdStyle) {
+  const { layers } = await newest(supabase, adId, true);
+  const asked = changesOf(withStyle(layers, s), layers);
+  if (Object.keys(asked).length) await refine(supabase, adId, asked);
+}
+
+/** An ad's style as its newest finished version has it. */
+export const styleOfAd = async (supabase: Db, adId: string) => styleOf((await newest(supabase, adId, true)).layers);
+
 
 /**
  * The refine loop. Edited copy is locked and applied as typed. Feedback is saved and handed to the reviser, which
@@ -371,7 +401,7 @@ export async function refine(supabase: Db, adId: string, asked: Refinement) {
   };
   if (feedback) saved(await supabase.from("feedback").insert({ variant_id: parent.id, text: feedback }));
   const r = feedback ? await revise(own, await feedbackFor(supabase, adId), parent.kit.voice?.value ?? null) : null;
-  const { price, look: lookAsked, backdrop, tones, card, format, place, colors = {}, blur, offer, hide, canvas, type }: Refinement = {
+  const { price, look: lookAsked, backdrop, tones, card, format, place, colors = {}, blur, grain, offer, hide, canvas, type }: Refinement = {
     ...r?.settings,
     ...Object.fromEntries(Object.entries(asked).filter(([, v]) => v !== undefined)),
   };
@@ -390,6 +420,7 @@ export async function refine(supabase: Db, adId: string, asked: Refinement) {
   const placed = place !== undefined && !same(place, parent.layers.place);
   const restyled = (Object.keys(colors) as (keyof typeof colors)[]).filter((k) => colors[k] !== parent.layers.style[k]);
   const reblurred = blur !== undefined && blur !== blurOf(parent.layers);
+  const regrained = grain !== undefined && grain !== (parent.layers.background.grain ?? 0);
   const reoffered = offer !== undefined && offer !== (parent.layers.copy.offer ?? "");
   const retyped = type !== undefined && !same(type, parent.layers.type ?? {});
   const hidden = hide ?? parent.layers.hide ?? [];
@@ -409,6 +440,7 @@ export async function refine(supabase: Db, adId: string, asked: Refinement) {
       palette: retoned ? await paletteFor(supabase, own, parent.kit, tones) : (own.background.palette ?? paletteOf(parent.kit)),
       ...(retoned && { tones: tones === "brand" ? undefined : tones }),
       ...(reblurred && { blur }),
+      ...(regrained && { grain: grain || undefined }),
       // A drawn backdrop or its colors replace a solid color, unless one is asked for too.
       ...((rebackdropped || retoned) && { canvas: undefined }),
       ...(recanvased && { canvas: canvas ?? undefined }),
@@ -435,6 +467,7 @@ export async function refine(supabase: Db, adId: string, asked: Refinement) {
     ...(restyled.some((k) => k !== "heading" && k !== "body") ? ["Your colors"] : []),
     ...restyled.filter((k) => k === "heading" || k === "body").map((k) => `${k === "heading" ? "Headline" : "Body"} font: ${colors[k]}`),
     ...(reblurred ? [blur ? `Background blur ${blur}` : "Sharp background"] : []),
+    ...(regrained ? [grain ? `Film grain ${Math.round(grain * 100)}%` : "No film grain"] : []),
     ...(reoffered ? [offer ? "Your offer" : "Offer removed"] : []),
     ...(retyped ? ["Your text styles"] : []),
     ...toggled.map((p) => `${HIDDEN[p]} ${hidden.includes(p) ? "removed" : "back"}`),
@@ -450,6 +483,7 @@ export async function refine(supabase: Db, adId: string, asked: Refinement) {
       ...(placed ? ["layout"] : []),
       ...(restyled.length ? ["colors"] : []),
       ...(reblurred ? ["blur"] : []),
+      ...(regrained ? ["grain"] : []),
       ...(reoffered ? ["offer"] : []),
       ...(retyped ? ["type"] : []),
     ];

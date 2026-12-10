@@ -72,6 +72,7 @@ export type Database = {
           id: string
           insight: string | null
           kit: NonNullable<Json>
+          presets: NonNullable<Json>
           progress: string[]
           report: NonNullable<Json>
           status: string
@@ -87,6 +88,7 @@ export type Database = {
           id?: string
           insight?: string | null
           kit?: NonNullable<Json>
+          presets?: NonNullable<Json>
           progress?: string[]
           report?: NonNullable<Json>
           status?: string
@@ -101,6 +103,7 @@ export type Database = {
           id?: string
           insight?: string | null
           kit?: NonNullable<Json>
+          presets?: NonNullable<Json>
           progress?: string[]
           report?: NonNullable<Json>
           status?: string

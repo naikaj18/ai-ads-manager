@@ -176,6 +176,8 @@ async function Studio({ params, searchParams }: PageProps<"/studio/[id]">) {
           close={base}
           nav={{ n: ads.indexOf(openAd) + 1, of: ads.length, prev: href(ads.at(ads.indexOf(openAd) - 1)!.id), next: href(ads[(ads.indexOf(openAd) + 1) % ads.length].id) }}
           photos={photos}
+          campaignId={id}
+          others={ads.filter((a) => a !== openAd).map((a) => a.id)}
         />
       )}
     </>

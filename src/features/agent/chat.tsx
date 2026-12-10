@@ -10,7 +10,7 @@ import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, Pro
 import { explain } from "@/core/errors";
 import type { AgentMessage } from "./tools";
 
-const LABELS: Record<string, string> = { reviseAd: "Start a new version", editCopy: "Update the copy", setBackground: "Switch the background", setFormat: "Change the format" };
+const LABELS: Record<string, string> = { reviseAd: "Start a new version", editCopy: "Update the copy", setBackground: "Switch the background", setFormat: "Change the format", matchStyle: "Match the style", applyLook: "Apply the look" };
 const CHIPS = ["More premium", "Bolder colors", "Shorter copy"];
 
 function ToolStep({ part }: { part: ToolUIPart }) {

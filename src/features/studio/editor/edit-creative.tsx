@@ -8,16 +8,19 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { failure, lost, type Failed } from "@/core/errors";
 import { same } from "@/core/same";
 import { thumb } from "@/features/brief/candidate";
-import type { Box, Layers } from "@/features/composer/layers";
-import { applyPhoto, layoutOf, refineAd, setApproved } from "../actions";
+import { toned, type Box, type Layers, type Palettes } from "@/features/composer/layers";
+import { styleOf } from "@/features/composer/style";
+import { applyPhoto, backdropPalettes, layoutOf, refineAd, restyleAds, setApproved } from "../actions";
 import { busy, nameOf, type AdView } from "../types";
 import { changesOf } from "./changes";
 import { useGeometry, type Change, type LayerId } from "./geometry";
 import { Inspector } from "./inspector";
 import { layersOf, LayersPanel } from "./layers-panel";
-import { Stage } from "./stage";
+import { Stage, usePreview } from "./stage";
+import { StylePanel } from "./style-panel";
 
 export type Loaded = Exclude<Awaited<ReturnType<typeof layoutOf>>, Failed>;
+type Tab = "layers" | "style";
 /** Changes to the same thing closer together than this are one step to undo: a drag, a slider pull, a word typed. */
 const STEP_MS = 400;
 /** What an added layer starts as, for the marketer to type over. */
@@ -30,13 +33,17 @@ interface Props {
   nav: { n: number; of: number; prev: string; next: string };
   /** The product's store photos. */
   photos: string[];
+  campaignId: string;
+  /** The campaign's other ads. */
+  others: string[];
 }
 
 /** Edit one ad layer by layer, or ask the AI to change it. Each save draws a new version; undo and redo step through the edits. */
-export function EditCreative({ ad, close, nav, photos }: Props) {
+export function EditCreative({ ad, close, nav, photos, campaignId, others }: Props) {
   const router = useRouter();
   const [loaded, setLoaded] = useState<{ id: string; data: Loaded } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("layers");
   const [pending, start] = useTransition();
   const ready = ad.versions.filter((v) => v.status === "ready");
   const latest = ready.at(-1);
@@ -115,6 +122,10 @@ export function EditCreative({ ad, close, nav, photos }: Props) {
             error={error}
             run={run}
             cancel={() => router.replace(close, { scroll: false })}
+            campaignId={campaignId}
+            others={others}
+            tab={tab}
+            setTab={setTab}
           />
         ) : (
           <p className="grid flex-1 place-items-center text-subtle">
@@ -136,9 +147,14 @@ interface EditorProps {
   error: string | null;
   run: (task: () => Promise<unknown>) => void;
   cancel: () => void;
+  campaignId: string;
+  others: string[];
+  /** Kept above the editor, which starts afresh on each new version. */
+  tab: Tab;
+  setTab: (tab: Tab) => void;
 }
 
-function Editor({ adId, data, photos, photo, busy, note, error, run, cancel }: EditorProps) {
+function Editor({ adId, data, photos, photo, busy, note, error, run, cancel, campaignId, others, tab, setTab }: EditorProps) {
   const base: Layers = data.layers;
   const [history, setHistory] = useState({ list: [base], at: 0 });
   const lastChange = useRef({ key: "", at: 0 });
@@ -146,12 +162,13 @@ function Editor({ adId, data, photos, photo, busy, note, error, run, cancel }: E
   const [locked, setLocked] = useState(new Set<LayerId>());
   const [sel, setSel] = useState<Box | null>(null);
   const [ask, setAsk] = useState("");
+  const [palettes, setPalettes] = useState<Palettes | null>(null);
   const l = history.list[history.at];
   const change: Change = (fn, key) => {
     const merge = key === lastChange.current.key && Date.now() - lastChange.current.at < STEP_MS;
     lastChange.current = { key, at: Date.now() };
     setHistory((h) => {
-      const next = fn(h.list[h.at]);
+      const next = toned(fn(h.list[h.at]), base, palettes);
       if (same(next, h.list[h.at])) return h;
       const kept = h.list.slice(0, merge && h.at > 0 ? h.at : h.at + 1);
       return { list: [...kept, next], at: kept.length };
@@ -159,10 +176,17 @@ function Editor({ adId, data, photos, photo, busy, note, error, run, cancel }: E
   };
   const step = (by: number) => ((lastChange.current = { key: "", at: 0 }), setHistory((h) => ({ ...h, at: Math.min(Math.max(h.at + by, 0), h.list.length - 1) })));
   const g = useGeometry(l, change);
+  const preview = usePreview(l, base, g);
   const { shown } = layersOf(l, g.f);
   const id = shown.includes(selected) ? selected : "headline";
   const asked = changesOf(l, base);
   const dirty = Object.keys(asked).length > 0;
+
+  useEffect(() => {
+    backdropPalettes(adId)
+      .catch(lost)
+      .then((r) => (failure(r) ? console.error("backdrop palettes", failure(r)) : setPalettes(r as Palettes)));
+  }, [adId]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -175,6 +199,11 @@ function Editor({ adId, data, photos, photo, busy, note, error, run, cancel }: E
   }, []);
 
   const save = (feedback = "") => (dirty || feedback) && run(() => refineAd(adId, { ...asked, ...(feedback && { feedback }) }));
+  const applyToOthers = () =>
+    run(async () => {
+      const mine = dirty ? await refineAd(adId, asked) : null;
+      return failure(mine) ? mine : restyleAds(others, styleOf(l));
+    });
   const toggle = <T,>(set: Set<T>, v: T) => new Set(set.has(v) ? [...set].filter((x) => x !== v) : [...set, v]);
 
   return (
@@ -200,25 +229,36 @@ function Editor({ adId, data, photos, photo, busy, note, error, run, cancel }: E
       )}
       <div className="grid min-h-0 flex-1 grid-cols-[272px_minmax(0,1fr)_340px]">
         <div className="flex min-h-0 flex-col border-r border-line">
-          <LayersPanel
-            l={l}
-            f={g.f}
-            logo={data.logo}
-            selected={id}
-            select={select}
-            locked={locked}
-            toggleLock={(x) => setLocked((s) => toggle(s, x))}
-            toggleHidden={(part) => change((cur) => ({ ...cur, hide: [...toggle(new Set(cur.hide ?? []), part)] }), `hide:${part}`)}
-            add={(x) => {
-              change((cur) => (x === "offer" ? { ...cur, copy: { ...cur.copy, offer: ADDED.offer } } : { ...cur, price: ADDED.price }), `add:${x}`);
-              select(x);
-            }}
-          />
+          <div role="tablist" aria-label="Edit by" className="flex gap-1 border-b border-line px-3 py-2.5">
+            {(["layers", "style"] as const).map((t) => (
+              <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`rounded-full px-4 py-1.5 text-sm capitalize ${tab === t ? "bg-ink font-medium text-paper" : "text-subtle hover:text-ink"}`}>
+                {t}
+              </button>
+            ))}
+          </div>
+          {tab === "style" ? (
+            <StylePanel l={l} palettes={palettes} change={change} campaignId={campaignId} others={others.length} applyToOthers={applyToOthers} busy={!!busy} />
+          ) : (
+            <LayersPanel
+              l={l}
+              f={g.f}
+              logo={data.logo}
+              selected={id}
+              select={select}
+              locked={locked}
+              toggleLock={(x) => setLocked((s) => toggle(s, x))}
+              toggleHidden={(part) => change((cur) => ({ ...cur, hide: [...toggle(new Set(cur.hide ?? []), part)] }), `hide:${part}`)}
+              add={(x) => {
+                change((cur) => (x === "offer" ? { ...cur, copy: { ...cur.copy, offer: ADDED.offer } } : { ...cur, price: ADDED.price }), `add:${x}`);
+                select(x);
+              }}
+            />
+          )}
         </div>
         <div className="min-h-0 bg-paper">
           <Stage
             l={l}
-            base={base}
+            preview={preview}
             data={data}
             g={g}
             selected={id}
@@ -231,7 +271,7 @@ function Editor({ adId, data, photos, photo, busy, note, error, run, cancel }: E
           />
         </div>
         <div className="flex min-h-0 flex-col border-l border-line">
-          <Inspector l={l} id={id} change={change} g={g} sel={sel} locked={locked.has(id)} logoFile={!!data.logo} />
+          <Inspector l={l} drawn={preview.drawn} id={id} change={change} g={g} sel={sel} locked={locked.has(id)} logoFile={!!data.logo} />
         </div>
       </div>
       <footer className="flex flex-wrap items-center gap-3 border-t border-line px-6 py-4">

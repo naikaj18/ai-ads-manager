@@ -200,6 +200,14 @@ export const TONES: Record<Tones, { label: string; hint: string }> = {
   photo: { label: "Photo colors", hint: "The product's own" },
   blend: { label: "Blended", hint: "Brand and product mixed" },
 };
+/** A drawn backdrop's palette in each of its colors, worked out on the server so the editor can show a change before it's saved. */
+export type Palettes = Record<Tones, NonNullable<Layers["background"]["palette"]>>;
+
+/** l drawn in its colors: ref's palette when the colors are ref's, else that colors' palette once known. */
+export function toned(l: Layers, ref: Layers, p: Palettes | null): Layers {
+  const tones = l.background.tones ?? "brand";
+  return { ...l, background: { ...l.background, palette: tones === (ref.background.tones ?? "brand") ? ref.background.palette : (p?.[tones] ?? l.background.palette) } };
+}
 
 /** How the product is shown, on either look: on its own, or the store's photos as prints. */
 export type Card = "cutout" | "print" | "tilted" | "fan";
@@ -282,6 +290,8 @@ export interface Layers {
     palette?: Palette;
     /** The store photo a Detail or Poster shows: a new background for it keeps the same photo. */
     source?: string;
+    /** Film grain over the background, 0 to 1, added when the ad is drawn: never over the product. */
+    grain?: number;
     /** A solid color the marketer asked for, in place of the brand backdrop or a composition's own canvas. */
     canvas?: string;
   };
@@ -405,6 +415,18 @@ export function copyBlock(l: Layers) {
   const height = textBottom(l, f) - f.textTop;
   const s = l.place?.copy ?? { x: f.margin, y: f.copyArea ? Math.round((f.copyArea[0] + f.copyArea[1] - height) / 2) : f.textTop, scale: 1 };
   return { ...s, width: f.textW * s.scale, bottom: s.y + height * s.scale };
+}
+
+/** The background behind the copy and around the logo, which decides the ink they are drawn in; and the logo's height. */
+export function inkAreas(l: Layers, f: Frame) {
+  const c = copyBlock(l);
+  const logo = l.place?.logo ?? { x: f.margin - 8, y: f.logo.top, scale: 1 };
+  const logoH = Math.round(f.logo.h * logo.scale);
+  return {
+    copy: { left: c.x, top: c.y - 20, width: c.width, height: c.bottom - c.y + 40 },
+    logo: { left: logo.x - 16, top: logo.y - 16, width: (440 * logoH) / 64, height: logoH + 46 },
+    logoH,
+  };
 }
 
 /** Wrapped headline lines at a size (bold sans ≈ 0.55em per character). */

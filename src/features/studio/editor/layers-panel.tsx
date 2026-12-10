@@ -48,7 +48,6 @@ export function LayersPanel({ l, f, logo, selected, select, locked, toggleLock, 
   const { shown, addable } = layersOf(l, f);
   return (
     <section aria-label="Layers" className="flex min-h-0 flex-col">
-      <h2 className="border-b border-line px-5 py-4 text-base font-semibold">Layers</h2>
       <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
         {shown.map((id) => {
           const { label, icon: Icon, hide } = LAYERS[id];

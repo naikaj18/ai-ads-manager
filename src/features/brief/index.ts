@@ -5,7 +5,8 @@ import type { Db } from "@/adapters/db/server";
 import type { Json } from "@/adapters/db/types";
 import { MODELS } from "@/adapters/llm";
 import type { Kit } from "@/core/kit";
-import { priceTag, tidyHeadline, type Copy } from "@/features/composer/layers";
+import { keys, priceTag, tidyHeadline, TONES, type Copy } from "@/features/composer/layers";
+import { PRESETS, TEXTURES, TYPOGRAPHY, type Look, type Preset } from "@/features/composer/style";
 import { findHero, type Hero } from "@/features/image/hero";
 
 export const Angle = z.object({
@@ -39,6 +40,18 @@ const Plan = z.object({
     .array(z.object({ name: Angle.shape.name, tagline: Angle.shape.tagline }))
     .describe("3 other strong reasons to buy this product, different from the message's and from each other, for the marketer to choose instead."),
   note: z.string().describe("One or two sentences to the marketer, first person, on why this message. Don't name a product or remark on how many products there are."),
+  look: z
+    .object({
+      mood: z.string().describe("The visual mood in 2-4 words, e.g. 'quiet warm luxury', 'loud summer fun'."),
+      preset: z
+        .enum(keys(PRESETS))
+        .describe(`The background and its light, drawn in code in the brand's colors: ${Object.entries(PRESETS).map(([k, p]) => `${k} (${p.label}: ${p.hint})`).join("; ")}. Fit the brand's category, price point and voice.`),
+      colors: z.enum(keys(TONES)).describe("The color strategy: brand (the brand kit's colors), photo (the product photo's own colors), blend (both)."),
+      typography: z.enum(keys(TYPOGRAPHY)).describe(`How the brand's own fonts are set: ${Object.entries(TYPOGRAPHY).map(([k, t]) => `${k} (${t.label})`).join(", ")}.`),
+      texture: z.enum(keys(TEXTURES)).describe("Grain over the background: none for clean tech or clinical brands, fine for most, film for crafted, analog or editorial ones."),
+      why: z.string().describe("One sentence to the marketer, first person, on why this look suits the brand."),
+    })
+    .describe("The campaign's art direction, the same for its three ads."),
 });
 export type Other = z.infer<typeof Plan>["others"][number];
 
@@ -52,6 +65,10 @@ export interface Brief {
   others?: Other[];
   /** A seasonal campaign (Christmas): the angles are written for it, and the marketer's offer goes in a badge on each ad. */
   moment?: { name: string; date: string; offer: string | null };
+  /** The art direction: the planner's, or the look the marketer chose (briefs written before it have none). */
+  look?: Look;
+  /** The marketer's pick of look, in place of the planner's. */
+  pickedLook?: Preset;
 }
 
 type Row = { id: string; title: string; product_type: string | null; price: number | null; compare_at_price: number | null; currency: string | null };
@@ -196,7 +213,7 @@ export async function writeBrief(supabase: Db, brand: { id: string; kit: Json },
   // The message is the model's for its first id; a product of another type (or an id not in the list) gets its own.
   const written = output.products[0];
   const { angles, note, others } = productId && productId !== written && !sameType(type(lead), byId.get(written)?.product_type) ? await plan(kit, direction, [byId.get(productId)!]) : output;
-  return { brief: { note, candidates: picked.filter((_, i) => heroes[i] !== null), recommended: productId, angles, others }, productId };
+  return { brief: { note, candidates: picked.filter((_, i) => heroes[i] !== null), recommended: productId, angles, others, look: output.look }, productId };
 }
 
 /** Angles written for one product fit another only when both have the same known type: a store without types could be selling a jacket or a backpack. */
@@ -224,3 +241,6 @@ export async function draftCampaign(supabase: Db, brand: { id: string; kit: Json
   if (error) throw new Error(error.message);
   return data.id;
 }
+
+/** The look the ads are made in: the marketer's pick in its own settings, or the planner's look as it was planned. */
+export const lookOf = (b: Brief): Look | undefined => (b.pickedLook && b.pickedLook !== b.look?.preset ? { preset: b.pickedLook } : b.look);

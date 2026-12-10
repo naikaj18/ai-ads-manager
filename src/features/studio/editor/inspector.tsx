@@ -3,10 +3,11 @@ import { AlignCenter, AlignLeft, AlignRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { OptionPicker } from "@/components/option-picker";
 import { readableOn } from "@/core/color";
-import { backdropSvg, buttonOn } from "@/features/composer/backdrop";
+import { backdropSvg, buttonOn, mainOf } from "@/features/composer/backdrop";
 import { BACKDROPS, blurOf, CARDS, FONTS, LOOKS, MAX_BLUR, TONES, type Box, type Hidden, type Layers, type TextLayer, type TextStyle } from "@/features/composer/layers";
 import { limits, targetOf, type Change, type Geometry, type LayerId } from "./geometry";
 import { LAYERS } from "./layers-panel";
+import type { Preview } from "./stage";
 
 const input = "w-full rounded-lg border border-line bg-paper px-3 py-2 text-sm outline-none focus:border-ink disabled:opacity-60";
 const WEIGHTS = { 400: "Regular", 500: "Medium", 600: "Semibold", 700: "Bold", 800: "Extra bold", 900: "Black" } as const;
@@ -61,6 +62,8 @@ function Slider({ label, value, min, max, step, unit, onChange }: { label: strin
 
 interface Props {
   l: Layers;
+  /** The inks the PNG will draw the copy and logo in. */
+  drawn: Preview["drawn"];
   id: LayerId;
   change: Change;
   g: Geometry;
@@ -70,7 +73,7 @@ interface Props {
 }
 
 /** The selected layer's properties. Every change shows on the canvas at once and is drawn for real on Save. */
-export function Inspector({ l, id, change, g, sel, locked, logoFile }: Props) {
+export function Inspector({ l, drawn, id, change, g, sel, locked, logoFile }: Props) {
   const { f } = g;
   const { label, icon: Icon } = LAYERS[id];
   const target = targetOf(id);
@@ -129,7 +132,7 @@ export function Inspector({ l, id, change, g, sel, locked, logoFile }: Props) {
         </div>
         {size(min, max, "px")}
         <div className="grid grid-cols-2 items-end gap-3">
-          <Color label="Text color" value={t.ink ?? l.style.ink ?? l.drawn!.ink} onChange={(ink) => set({ ink })} />
+          <Color label="Text color" value={t.ink ?? l.style.ink ?? drawn.ink} onChange={(ink) => set({ ink })} />
           <Field label="Alignment">
             <div role="radiogroup" aria-label="Alignment" className="flex rounded-lg border border-line bg-paper p-1">
               {ALIGN.map(([a, A, name]) => (
@@ -175,7 +178,7 @@ export function Inspector({ l, id, change, g, sel, locked, logoFile }: Props) {
     );
   };
 
-  const drawn = l.composition === "studio" || (!l.composition && l.background.look === "plain");
+  const drawsBackdrop = l.composition === "studio" || (!l.composition && l.background.look === "plain");
   const body: Record<LayerId, () => ReactNode> = {
     headline: () => text("headline"),
     description: () => text("description"),
@@ -183,8 +186,8 @@ export function Inspector({ l, id, change, g, sel, locked, logoFile }: Props) {
       <>
         {size(0.4, 2.5, "%")}
         {position}
-        {!logoFile || l.drawn!.mono ? (
-          <Color label="Color" value={l.style.logoInk ?? l.drawn!.logoInk} onChange={(logoInk) => style({ logoInk })} />
+        {!logoFile || drawn.mono ? (
+          <Color label="Color" value={l.style.logoInk ?? drawn.logoInk} onChange={(logoInk) => style({ logoInk })} />
         ) : (
           <p className="text-sm text-subtle">This logo keeps its own colors.</p>
         )}
@@ -251,7 +254,7 @@ export function Inspector({ l, id, change, g, sel, locked, logoFile }: Props) {
             <OptionPicker key={l.background.look ?? "scene"} label="Look" options={LOOKS} defaultValue={l.background.look === "plain" ? "plain" : "scene"} onChange={(look) => background({ look })} />
           </Field>
         )}
-        {drawn && (
+        {drawsBackdrop && (
           <>
             <Field label="Backdrop" hint="Drawn in code, no AI.">
               <OptionPicker
@@ -263,12 +266,12 @@ export function Inspector({ l, id, change, g, sel, locked, logoFile }: Props) {
                 preview={(b) => `data:image/svg+xml,${encodeURIComponent(backdropSvg({ ...l, background: { ...l.background, backdrop: b, canvas: undefined } }))}`}
               />
             </Field>
-            <Field label="Backdrop colors" hint="Photo and blended colors show once saved.">
+            <Field label="Backdrop colors">
               <OptionPicker key={l.background.tones ?? "brand"} label="Backdrop colors" options={TONES} defaultValue={l.background.tones ?? "brand"} onChange={(tones) => background({ tones: tones === "brand" ? undefined : tones })} />
             </Field>
           </>
         )}
-        <Color label="Solid color" value={l.background.canvas ?? l.background.color ?? "#ffffff"} onChange={(canvas) => background({ canvas })} />
+        <Color label="Solid color" value={l.background.canvas ?? (drawsBackdrop ? mainOf(l) : l.background.color) ?? "#ffffff"} onChange={(canvas) => background({ canvas })} />
         {l.background.canvas && (
           <button type="button" onClick={() => background({ canvas: undefined })} className="text-sm text-subtle hover:text-ink">
             Back to the ad&apos;s own background
@@ -277,6 +280,7 @@ export function Inspector({ l, id, change, g, sel, locked, logoFile }: Props) {
         {(l.background.look ?? "scene") === "scene" && !l.composition && (
           <Slider label="Blur" value={blurOf(l)} min={0} max={MAX_BLUR} step={1} unit="px" onChange={(blur) => background({ blur })} />
         )}
+        {l.background.look !== "photo" && <Slider label="Film grain" value={l.background.grain ?? 0} min={0} max={1} step={0.05} unit="%" onChange={(grain) => background({ grain: grain || undefined })} />}
         <p className="text-xs text-subtle">For a new AI scene, describe it in Edit with AI below.</p>
       </>
     ),
