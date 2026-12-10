@@ -1,4 +1,5 @@
 import sharp from "sharp";
+import { far } from "@/core/color";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -6,7 +7,7 @@ vi.mock("@/features/brief", () => ({ clean: (s: string) => s }));
 const model = vi.hoisted(() => ({ answer: { photo: -1, feature: "", same: false } }));
 vi.mock("ai", () => ({ generateText: async () => ({ output: model.answer }), Output: { object: (o: unknown) => o } }));
 const { bandFit, detailBand, findDetail } = await import("./composition");
-const { sweep } = await import("./background");
+const { photoPalette } = await import("./background");
 
 const band = { left: 0, top: 740, width: 1080, height: 920 };
 const svg = (w: number, h: number, body: string) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">${body}</svg>`)).png().toBuffer();
@@ -48,18 +49,13 @@ describe("findDetail", () => {
   });
 });
 
-describe("Studio's sweep", () => {
-  it("is drawn smoothly in the frame's size and the chosen color: no bands, lighter behind the product than in the corners", async () => {
-    const f = { w: 1080, h: 1920 } as Parameters<typeof sweep>[1];
-    const img = await sweep("#ebe1cf", f);
-    const { width, height } = await sharp(img).metadata();
-    expect([width, height]).toEqual([1080, 1920]);
-    const rows = await sharp(img).resize(1, 480, { fit: "fill" }).greyscale().raw().toBuffer();
-    expect(rows.subarray(20, 460).every((v, i, mid) => i === 0 || Math.abs(v - mid[i - 1]) <= 3)).toBe(true);
-    // stats() reads the whole image whatever extract() says: cut the region out first.
-    const at = async (left: number, top: number) => (await sharp(await sharp(img).extract({ left, top, width: 40, height: 40 }).toBuffer()).stats()).channels[0].mean;
-    expect(await at(520, 900)).toBeGreaterThan(await at(0, 0));
-    const navy = (await sharp(await sweep("#1b2a4a", f)).stats()).channels;
-    expect(navy[2].mean).toBeGreaterThan(navy[0].mean);
+describe("photoPalette", () => {
+  it("takes a cut-out's own colors, most common first, leaving out the transparent and white around it", async () => {
+    const png = await svg(400, 400, `<rect x="40" y="40" width="320" height="300" fill="#556b2f"/><rect x="40" y="300" width="320" height="60" fill="#c0392b"/><rect x="40" y="360" width="320" height="40" fill="#ffffff"/>`);
+    const p = await photoPalette(png);
+    // Resizing blends the edges a little.
+    expect(far(p.primary, "#556b2f")).toBeLessThan(6);
+    expect(far(p.accent!, "#c0392b")).toBeLessThan(6);
+    expect(p.secondary).toBeNull();
   });
 });

@@ -7,8 +7,7 @@ import { clean } from "@/features/brief";
 import type { Box, Composition } from "@/features/composer/layers";
 import { isPackshot, isWhole } from "./photo";
 
-/** Studio's paper sweep. */
-export const IVORY = "#ebe1cf";
+
 /** Editorial's canvas. */
 export const WARM = "#e8e1d5";
 
@@ -16,7 +15,7 @@ export const WARM = "#e8e1d5";
 export const DESIGNS: Record<Composition, string> = {
   studio: "By design this is a studio shot: the store's product cut out on an empty ivory backdrop, copy centered above it.",
   detail: "By design the band is the store's own close-up photo (not the reference photo), shown whole or trimmed slightly at its edges, on a solid brand-color field, copy above it.",
-  poster: "By design this is a type-led poster: the headline set large on a solid brand-color canvas, no description, the store's whole photo small in a framed portrait inset, price and button in the footer.",
+  poster: "By design this is a type-led poster: the headline set large on a solid canvas (the brand color, or a light tint of it), no description, below it the store's product cut out and standing, or its whole photo in a framed portrait inset, price and button in the footer.",
   editorial: "By design the store's own photo is shown whole in a thin frame on a plain warm canvas, everything aligned to the left edge.",
   spotlight: "By design the store's product is cut out on a solid brand-color field, the copy below it.",
 };

@@ -4,10 +4,9 @@ import { z } from "zod";
 import { MODELS } from "@/adapters/llm";
 import { readableOn } from "@/core/color";
 import { onGoogleFonts } from "@/features/composer/fonts";
-import { BACKDROPS, blurOf, CARDS, FRAMES, HIDDEN, LOOKS, MAX_BLUR, tidyHeadline, type Layers } from "@/features/composer/layers";
+import { BACKDROPS, blurOf, CARDS, FRAMES, HIDDEN, keys, LOOKS, MAX_BLUR, tidyHeadline, TONES, type Layers } from "@/features/composer/layers";
 import type { Refinement } from "./generate";
 
-const keys = <T extends string>(o: Record<T, unknown>) => Object.keys(o) as [T, ...T[]];
 const unasked = "Empty unless the newest feedback asks for it.";
 const hex = z.string().describe(`#rrggbb. ${unasked}`);
 const font = z.string().describe(`A Google Fonts family, e.g. "Playfair Display". ${unasked}`);
@@ -26,12 +25,18 @@ const Revision = z.object({
     .boolean()
     .describe("True only when the background picture must be painted anew: another setting, objects in it, its light or mood, 'try again'. False for anything else, a solid color included."),
   look: z.enum(keys(LOOKS)).nullable().describe("Only when the marketer asks to switch: scene (painted by AI) or plain (the brand's colors, no AI). Otherwise null."),
-  backdrop: z.enum(keys(BACKDROPS)).nullable().describe("A brand-color background's style, only when asked: studio (paper sweep), aura (soft blend), deep (dark), bold (all brand color). Otherwise null."),
+  backdrop: z
+    .enum(keys(BACKDROPS))
+    .nullable()
+    .describe(
+      "A drawn background's style, only when asked: paper (warm ivory sweep), studio (tinted paper sweep), glow (radial light behind the product), aura (soft color blend), deep (midnight, dark), bold (all one color), spot (spotlight beam on a dark stage), block (an arch of solid color), pedestal (the product on a podium), geo (crisp geometric shapes). Otherwise null.",
+    ),
+  tones: z.enum(keys(TONES)).nullable().describe("Where a drawn background takes its colors, only when asked: brand (the brand kit), photo (the product's own colors), blend (both mixed). Otherwise null."),
   product: z.enum(keys(CARDS)).nullable().describe("How the product shows, only when asked: cutout (on its own), print (one framed photo), tilted (a print slightly turned), fan (up to three photos). Otherwise null."),
   format: z.enum(keys(FRAMES)).nullable().describe("Another placement, only when asked: interstitial (full screen), story, feed (4:5) or landscape (1.91:1). Otherwise null."),
   canvas: z.string().describe(`A solid background color as #rrggbb, or "default" for the ad's own background again. ${unasked}`),
   blur: z.number().nullable().describe(`The background's blur from 0 (sharp) to ${MAX_BLUR}, only when asked. Otherwise null.`),
-  colors: z.object({ text: hex, button: hex, buttonText: hex, logoName: hex.describe(`The brand name's color, only when there is no logo file. ${unasked}`) }),
+  colors: z.object({ text: hex, button: hex, buttonText: hex, logoName: hex.describe(`The logo's color: the brand name's, or a one-ink logo file's; never a logo file in its own colors. ${unasked}`) }),
   fonts: z.object({ headline: font, body: font.describe(`For the description and button. ${unasked}`) }),
   offer: z.string().nullable().describe("The badge above the headline: its new words when asked, empty to remove it. Otherwise null."),
   hide: z
@@ -40,7 +45,7 @@ const Revision = z.object({
   changes: z
     .array(z.string())
     .describe(
-      "0-4 lines on what you changed in the words, the background description and the product size, each at most 8 words, e.g. 'Softer studio lighting'. Nothing about the other settings: the app notes those itself. Describe the brief, never claim pixel results. When the newest feedback asks for what can't be done here, one line on where: moving or resizing the logo, copy or button by dragging in Edit layout, another product photo in the photo picker.",
+      "0-4 lines on what you changed in the words, the background description and the product size, each at most 8 words, e.g. 'Softer studio lighting'. Nothing about the other settings: the app notes those itself. Describe the brief, never claim pixel results. When the newest feedback asks for what can't be done here, one line on where: moving or resizing the logo, copy or button by dragging in the editor, another product photo in the photo picker.",
     ),
 });
 
@@ -75,11 +80,12 @@ export async function revise(l: Layers, feedback: string[], voice: string | null
       productScale: l.product?.scale ?? 1,
       look: l.background.look ?? "scene",
       backdrop: l.background.backdrop ?? null,
+      tones: l.background.tones ?? "brand",
       product: l.product ? (l.background.card ?? "cutout") : null,
       format: l.format ?? "interstitial",
       canvas: l.background.canvas ?? "default",
       blur: blurOf(l),
-      colors: { text: l.style.ink ?? "automatic", button: l.style.cta, buttonText: l.style.ctaText, logoName: l.logo.path ? "a logo file" : (l.style.logoInk ?? "automatic") },
+      colors: { text: l.style.ink ?? "automatic", button: l.style.cta, buttonText: l.style.ctaText, logoName: l.logo.path && !l.drawn?.mono ? "a logo file in its own colors" : (l.style.logoInk ?? "automatic") },
       fonts: { headline: l.style.heading, body: l.style.body },
       hide: l.hide ?? [],
       feedback,
@@ -94,6 +100,7 @@ export async function revise(l: Layers, feedback: string[], voice: string | null
   const settings: Refinement = {
     look: output.look ?? undefined,
     backdrop: output.backdrop ?? undefined,
+    tones: output.tones ?? undefined,
     card: output.product ?? undefined,
     format: output.format ?? undefined,
     canvas: output.canvas === "default" ? null : color(output.canvas),

@@ -22,6 +22,18 @@ describe("render", () => {
     expect(recolored.drawn).toMatchObject({ ink: "#cc0000", logoInk: "#ffffff" });
   }, 20000);
 
+  it("draws a one-ink logo in the color that reads on the ad, with no backing", async () => {
+    const background = await sharp({ create: { width: 1080, height: 1920, channels: 3, background: "#202024" } }).png().toBuffer();
+    const logo = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="64"><rect width="200" height="64" fill="#000"/></svg>`)).png().toBuffer();
+    const copy = { headline: "Weekday commute.", description: "", cta: "Shop", scene: "" };
+    const l = planLayers({ name: { value: "The North Face", source: "scraped", locked: false, evidence: null } }, copy, null, "logo.png");
+    const { png, drawn } = await render({ ...l, price: null }, { background, product: null, logo });
+    expect(drawn).toMatchObject({ logoInk: "#ffffff", plate: null, mono: true });
+    const { data, info } = await sharp(png).greyscale().raw().toBuffer({ resolveWithObject: true });
+    // Inside the logo's rectangle, at the frame's logo spot.
+    expect(data[(64 + 32) * info.width + 64 + 60]).toBeGreaterThan(240);
+  }, 20000);
+
   it("fades the product's shadow softly, with no hard-edged band under it", async () => {
     const background = await sharp({ create: { width: 1080, height: 1920, channels: 3, background: "#ffffff" } }).png().toBuffer();
     const product = await sharp({ create: { width: 600, height: 400, channels: 4, background: "#202020ff" } }).png().toBuffer();

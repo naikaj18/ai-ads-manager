@@ -37,14 +37,21 @@ describe("layout", () => {
     expect(headlineSize("Made for every coffee run, commute and weekend away")).toBeLessThan(100);
   });
 
+  it("keeps a Poster's longest word in its column: a word can't wrap", () => {
+    // "commute." set at 216px in Inter ExtraBold measures 1053px; the column is 936px.
+    const size = headlineSize("Weekday commute.", frameOf({ composition: "poster" }));
+    expect(size).toBeLessThanOrEqual(168);
+    expect(size).toBeGreaterThanOrEqual(148);
+  });
+
   it("never lets the product overlap the text, the button or leave the frame, in every format", () => {
     for (const f of Object.values(FRAMES))
       for (const kind of ["cutout", "card"] as const)
         for (const scale of [0.7, 1, 1.2])
           for (const size of [{ width: 600, height: 1000 }, { width: 1200, height: 500 }]) {
-            const box = productBox({ path: "p", kind, scale }, size, copy, f);
+            const box = productBox({ path: "p", kind, scale }, size, { copy }, f);
             if (f.layout === "side") expect(box.left).toBeGreaterThan(f.margin + f.textW);
-            else expect(box.top).toBeGreaterThan(textBottom(copy, f));
+            else expect(box.top).toBeGreaterThan(textBottom({ copy }, f));
             expect(box.top).toBeGreaterThanOrEqual(0);
             expect(box.top + box.height).toBeLessThan(f.cta.row && f.layout === "side" ? f.h : f.cta.top);
             expect(box.left).toBeGreaterThanOrEqual(0);
@@ -54,11 +61,11 @@ describe("layout", () => {
 
   it("runs a cut-off product off the bottom of the frame, below the copy, in every format; a framed photo never bleeds", () => {
     for (const f of Object.values(FRAMES)) {
-      const box = productBox({ path: "p", kind: "cutout", scale: 1, bleed: true }, { width: 800, height: 1000 }, copy, f);
+      const box = productBox({ path: "p", kind: "cutout", scale: 1, bleed: true }, { width: 800, height: 1000 }, { copy }, f);
       expect(box.top + box.height).toBe(f.h);
       if (f.layout === "side") expect(box.left).toBeGreaterThan(f.margin + f.textW);
-      else expect(box.top).toBeGreaterThan(textBottom(copy, f));
-      const card = productBox({ path: "p", kind: "card", scale: 1, bleed: true }, { width: 800, height: 1000 }, copy, f);
+      else expect(box.top).toBeGreaterThan(textBottom({ copy }, f));
+      const card = productBox({ path: "p", kind: "card", scale: 1, bleed: true }, { width: 800, height: 1000 }, { copy }, f);
       expect(card.top + card.height).toBe(f.product.base - 20);
     }
   });
@@ -70,13 +77,13 @@ describe("layout", () => {
 
   it("grows a wide product when asked for a larger one", () => {
     const wide = { width: 1200, height: 500 };
-    expect(productBox({ path: "p", kind: "cutout", scale: 1.2 }, wide, copy).width).toBeGreaterThan(productBox({ path: "p", kind: "cutout", scale: 1 }, wide, copy).width);
+    expect(productBox({ path: "p", kind: "cutout", scale: 1.2 }, wide, { copy }).width).toBeGreaterThan(productBox({ path: "p", kind: "cutout", scale: 1 }, wide, { copy }).width);
   });
 });
 
 describe("fitsScene", () => {
   const copy = { headline: "Get a grip.", description: "A comfy finger loop.", cta: "Shop Now" };
-  const product = { path: "p", kind: "cutout" as const, scale: 1, box: productBox({ path: "p", kind: "cutout", scale: 1 }, { width: 600, height: 1000 }, copy) };
+  const product = { path: "p", kind: "cutout" as const, scale: 1, box: productBox({ path: "p", kind: "cutout", scale: 1 }, { width: 600, height: 1000 }, { copy }) };
   const painted = { background: { prompt: "", path: null, color: "#fff", grounded: true }, product, copy } as Layers;
 
   it("keeps a scene painted around the product while the product stays put and the copy stays above it", () => {
@@ -101,8 +108,8 @@ describe("fitsScene", () => {
   });
 
   it("keeps the scene when an offer badge still clears the product, repaints when it pushes the copy into it", () => {
-    expect(textBottom({ ...copy, offer: "20% off" })).toBe(textBottom(copy) + offerBadge(FRAMES.interstitial).height + offerBadge(FRAMES.interstitial).gap);
-    const tight = { ...painted, product: { ...product, box: { ...product.box, top: textBottom(copy) + 40 } } };
+    expect(textBottom({ copy: { ...copy, offer: "20% off" } })).toBe(textBottom({ copy }) + offerBadge(FRAMES.interstitial).height + offerBadge(FRAMES.interstitial).gap);
+    const tight = { ...painted, product: { ...product, box: { ...product.box, top: textBottom({ copy }) + 40 } } };
     expect(fitsScene({ ...tight, copy: { ...copy, offer: "20% off" } }, tight)).toBe(false);
   });
 
@@ -170,7 +177,7 @@ describe("compositions", () => {
       const l = as(c);
       const f = frameOf(l);
       const copy = copyBlock(l);
-      const box = productBox({ ...l.product!, kind: f.photo ? "card" : "cutout" }, { width: 800, height: 1000 }, l.copy, f);
+      const box = productBox({ ...l.product!, kind: f.photo ? "card" : "cutout" }, { width: 800, height: 1000 }, l, f);
       const [above, below] = box.top > copy.y ? [copy, { y: box.top }] : [box, copy];
       expect("bottom" in above ? above.bottom : above.top + above.height).toBeLessThan(below.y);
       expect(Math.max(copy.bottom, box.top + box.height)).toBeLessThan(f.cta.top);
@@ -180,22 +187,22 @@ describe("compositions", () => {
   });
 
   it("puts Detail's and Editorial's prepared photo in its band or frame, the cut-out elsewhere", () => {
-    expect(productBox({ path: "p", kind: "card", scale: 1 }, { width: 10, height: 10 }, longest, frameOf({ composition: "detail" }))).toEqual({ left: 0, top: 740, width: 1080, height: 920 });
-    expect(productBox({ path: "p", kind: "card", scale: 1 }, { width: 10, height: 10 }, longest, frameOf({ composition: "editorial" })).left).toBe(frameOf({ composition: "editorial" }).margin);
+    expect(productBox({ path: "p", kind: "card", scale: 1 }, { width: 10, height: 10 }, { copy: longest }, frameOf({ composition: "detail" }))).toEqual({ left: 0, top: 740, width: 1080, height: 920 });
+    expect(productBox({ path: "p", kind: "card", scale: 1 }, { width: 10, height: 10 }, { copy: longest }, frameOf({ composition: "editorial" })).left).toBe(frameOf({ composition: "editorial" }).margin);
   });
 
   it("floats Studio's product centered, and never runs a model cut off at the thighs under Spotlight's copy", () => {
     const l = as("studio", { headline: "Short.", description: "", cta: "Shop now", scene: "" });
     const f = frameOf(l);
-    const box = productBox({ path: "p", kind: "cutout", scale: 1 }, { width: 1000, height: 500 }, l.copy, f);
-    expect(Math.abs(box.top - (textBottom(l.copy, f) + 40) - (f.product.base - box.top - box.height))).toBeLessThanOrEqual(1);
-    const spot = productBox({ path: "p", kind: "cutout", scale: 1, bleed: true }, { width: 800, height: 1000 }, longest, frameOf({ composition: "spotlight" }));
+    const box = productBox({ path: "p", kind: "cutout", scale: 1 }, { width: 1000, height: 500 }, l, f);
+    expect(Math.abs(box.top - (textBottom(l, f) + 40) - (f.product.base - box.top - box.height))).toBeLessThanOrEqual(1);
+    const spot = productBox({ path: "p", kind: "cutout", scale: 1, bleed: true }, { width: 800, height: 1000 }, { copy: longest }, frameOf({ composition: "spotlight" }));
     expect(spot.top + spot.height).toBe(frameOf({ composition: "spotlight" }).product.base);
   });
 
   it("sets Poster's headline alone: no description, the approved headline or an intact phrase of it, the marketer's own as typed", () => {
     const f = frameOf({ composition: "poster" });
-    expect(textBottom(longest, f)).toBe(textBottom({ ...longest, description: "" }, f));
+    expect(textBottom({ copy: longest }, f)).toBe(textBottom({ copy: { ...longest, description: "" } }, f));
     const poster = (headline: string, locked = false) => posterHeadline({ copy: { ...longest, headline }, locked: { headline: locked, description: false, cta: false } });
     expect(poster("Keep the grip.")).toBe("Keep the grip.");
     expect(poster("Keep the grip.\nStop the drop.")).toBe("Keep the grip.");

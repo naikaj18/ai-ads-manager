@@ -1,5 +1,5 @@
 import type { HTMLAttributes } from "react";
-import { copyBlock, headlineSize, offerBadge, type Frame, type Layers, type Part } from "./layers";
+import { bodyOf, copyBlock, headlineOf, offerBadge, type Frame, type Layers, type Part, type TextStyle } from "./layers";
 
 /** "Exo2" → ["Exo2", "Exo 2"]: brand fonts are often reported by their CSS name. */
 export const fontNames = (family: string) => [...new Set([family, family.replace(/([a-z])([A-Z0-9])/g, "$1 $2").replace(/-/g, " ")])];
@@ -9,7 +9,7 @@ interface Props {
   f: Frame;
   ink: string;
   logoInk: string;
-  logo: { src: string; width?: number } | null;
+  logo: { src: string; width?: number; tint?: string } | null;
   plate: string | null;
   /** Font-family names: Satori's registered ones, or the browser's. */
   fonts: { heading: string; body: string };
@@ -27,7 +27,31 @@ export function Overlay({ l, f, ink, logoInk, logo, plate, fonts, bind }: Props)
   const brand = l.place?.logo ?? { x: f.margin - 8, y: f.logo.top, scale: 1 };
   const logoH = Math.round(f.logo.h * brand.scale);
   const c = copyBlock(l);
-  const size = headlineSize(l.copy.headline, f);
+  const t = l.type ?? {};
+  const [size, body] = [headlineOf(l, f), bodyOf(l, f)];
+  const align = (s?: TextStyle) => (s?.align ? ({ start: "left", center: "center", end: "right" } as const)[s.align] : center ? "center" : "left");
+  // Under the headline, until the marketer places it on its own.
+  const own = l.place?.description;
+  const k = own?.scale ?? c.scale;
+  const description = l.copy.description && !f.headlineOnly && !l.hide?.includes("description") && (
+    <div
+      {...bind?.("description")}
+      style={{
+        ...(own ? { position: "absolute", left: own.x, top: own.y, width: f.textW * own.scale } : { alignSelf: "stretch", marginTop: Math.round(body * 0.67) * k }),
+        fontFamily: fonts.body,
+        fontWeight: t.description?.weight ?? 600,
+        fontSize: body * k,
+        lineHeight: t.description?.leading ?? 1.24,
+        letterSpacing: (t.description?.tracking ?? 0) * body * k,
+        color: t.description?.ink ?? ink,
+        opacity: t.description?.ink ? 1 : 0.86,
+        textAlign: align(t.description),
+        textWrap: "balance",
+      }}
+    >
+      {l.copy.description}
+    </div>
+  );
   const cta = l.place?.cta;
   const s = cta?.scale ?? 1;
   const h = f.cta.h * s;
@@ -48,7 +72,14 @@ export function Overlay({ l, f, ink, logoInk, logo, plate, fonts, bind }: Props)
             background: plate ?? "transparent",
           }}
         >
-          {logo ? (
+          {logo?.tint ? (
+            // The editor's preview of a one-ink logo: its shape in the color it is drawn in (the PNG gets it tinted already).
+            <div style={{ display: "flex", position: "relative" }}>
+              {/* eslint-disable-next-line jsx-a11y/alt-text -- sizes the tinted shape */}
+              <img src={logo.src} style={{ height: logoH, width: "auto", visibility: "hidden" }} />
+              <div style={{ position: "absolute", inset: 0, background: logo.tint, maskImage: `url("${logo.src}")`, maskSize: "100% 100%", WebkitMaskImage: `url("${logo.src}")`, WebkitMaskSize: "100% 100%" }} />
+            </div>
+          ) : logo ? (
             // The style too: the editor's page CSS sets img height to auto, which would show the file at its own size.
             // eslint-disable-next-line jsx-a11y/alt-text -- drawn by Satori, or a preview of that drawing
             <img src={logo.src} width={logo.width} height={logoH} style={{ height: logoH, width: logo.width ?? "auto" }} />
@@ -81,35 +112,32 @@ export function Overlay({ l, f, ink, logoInk, logo, plate, fonts, bind }: Props)
             {l.copy.offer}
           </div>
         )}
-        <div
-          style={{
-            fontFamily: fonts.heading,
-            fontWeight: 800,
-            fontSize: size * c.scale,
-            lineHeight: 1,
-            letterSpacing: Math.round(-size / 42) * c.scale,
-            whiteSpace: "pre-wrap",
-            textWrap: "balance",
-          }}
-        >
-          {l.copy.headline}
-        </div>
-        {l.copy.description && !f.headlineOnly && (
+        {!l.hide?.includes("headline") && (
           <div
             style={{
-              fontFamily: fonts.body,
-              fontWeight: 600,
-              fontSize: f.body * c.scale,
-              lineHeight: 1.24,
-              marginTop: Math.round(f.body * 0.67) * c.scale,
-              opacity: 0.86,
-              textWrap: "balance",
+              alignSelf: "stretch",
+              fontFamily: fonts.heading,
+              fontWeight: t.headline?.weight ?? 800,
+              fontSize: size * c.scale,
+              lineHeight: t.headline?.leading ?? 1,
+              letterSpacing: (t.headline?.tracking === undefined ? Math.round(-size / 42) : t.headline.tracking * size) * c.scale,
+              color: t.headline?.ink ?? ink,
+              textAlign: align(t.headline),
+              display: "flex",
+              flexDirection: "column",
             }}
           >
-            {l.copy.description}
+            {/* Each line balanced on its own: Satori balances a whole block, the browser each line, so the editor shows the PNG. */}
+            {l.copy.headline.split("\n").map((line, i) => (
+              <div key={i} style={{ textWrap: "balance" }}>
+                {line}
+              </div>
+            ))}
           </div>
         )}
+        {!own && description}
       </div>
+      {own && description}
       <div
         {...bind?.("cta")}
         style={{
@@ -142,23 +170,25 @@ export function Overlay({ l, f, ink, logoInk, logo, plate, fonts, bind }: Props)
             )}
           </div>
         )}
-        <div
-          style={{
-            display: "flex",
-            height: h,
-            padding: `0 ${Math.round(h * 0.72)}px`,
-            alignItems: "center",
-            borderRadius: h / 2,
-            background: l.style.cta,
-            color: l.style.ctaText,
-            fontFamily: fonts.heading,
-            fontWeight: 800,
-            fontSize: font,
-            boxShadow: l.hide?.includes("shadow") ? "none" : "0 10px 30px rgba(0,0,0,0.18)",
-          }}
-        >
-          {l.copy.cta}
-        </div>
+        {!l.hide?.includes("cta") && (
+          <div
+            style={{
+              display: "flex",
+              height: h,
+              padding: `0 ${Math.round(h * 0.72)}px`,
+              alignItems: "center",
+              borderRadius: h / 2,
+              background: l.style.cta,
+              color: l.style.ctaText,
+              fontFamily: fonts.heading,
+              fontWeight: 800,
+              fontSize: font,
+              boxShadow: l.hide?.includes("shadow") ? "none" : "0 10px 30px rgba(0,0,0,0.18)",
+            }}
+          >
+            {l.copy.cta}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -149,13 +149,24 @@ const BELOW = { sizes: [112, 98, 86, 76], maxHeadline: 230 };
 const COMPOSED: Record<Composition, Partial<Frame>> = {
   studio: { align: "center", float: true, cta: ROW, product: { cx: 540, base: 1676, maxW: 936, top: null } },
   detail: { ...BELOW, align: "start", cta: ROW, photo: { left: 0, top: 740, width: 1080, height: 920 }, copyArea: [168, 700] },
-  poster: { align: "start", cta: ROW, sizes: [216, 192, 168, 148, 128], maxHeadline: 650, headlineOnly: true, photo: { left: 612, top: 1104, width: 396, height: 528 }, copyArea: [176, 1060] },
+  // A clean shot stands cut out below the headline; any other photo is framed there, whole.
+  poster: { align: "start", cta: ROW, sizes: [216, 192, 168, 148, 128], maxHeadline: 650, headlineOnly: true, photo: { left: 408, top: 820, width: 600, height: 840 }, product: { cx: 580, base: 1676, maxW: 900, top: 800 }, copyArea: [176, 760] },
   editorial: { ...BELOW, align: "start", cta: ROW, photo: { left: 72, top: 176, width: 936, height: 940 }, copyArea: [1156, 1692] },
   spotlight: { ...BELOW, align: "start", cta: ROW, product: { cx: 540, base: 1176, maxW: 936, top: 176 }, copyArea: [1216, 1692] },
 };
 
-/** A composition is drawn in its own 9:16 layout; any other ad in its format's. */
-export const frameOf = (l: Pick<Layers, "format" | "composition">): Frame => (l.composition ? { ...INTERSTITIAL, ...COMPOSED[l.composition] } : FRAMES[l.format ?? "interstitial"]);
+/** How far a product on a pedestal is raised, as a share of the frame's height: the podium fits between it and the button. */
+export const PODIUM = 0.06;
+
+/**
+ * A composition is drawn in its own 9:16 layout; any other ad in its format's. On a drawn pedestal the product stands,
+ * raised onto the podium.
+ */
+export function frameOf(l: Pick<Layers, "format" | "composition"> & { background?: Pick<Layers["background"], "backdrop" | "look"> }): Frame {
+  const f = l.composition ? { ...INTERSTITIAL, ...COMPOSED[l.composition] } : FRAMES[l.format ?? "interstitial"];
+  const podium = l.background?.backdrop === "pedestal" && (l.composition === "studio" || (!l.composition && l.background.look === "plain"));
+  return podium ? { ...f, float: false, product: { ...f.product, base: Math.round(f.product.base - PODIUM * f.h) } } : f;
+}
 
 /** How layer 1 is made: painted by AI, or drawn from the brand's colors. Versions made before also have "photo": the store's photo as the backdrop. */
 export type Look = "scene" | "plain";
@@ -164,13 +175,30 @@ export const LOOKS: Record<Look, { label: string; hint: string }> = {
   plain: { label: "Brand color", hint: "Clean, no AI" },
 };
 
-/** The brand-color backdrop, drawn in code from the brand's own colors. */
-export type Backdrop = "studio" | "aura" | "deep" | "bold";
+/** The backdrop drawn in code, in the brand's own colors (or the photo's, see Tones); Matte paper is ivory whatever they are. */
+export type Backdrop = "paper" | "studio" | "glow" | "aura" | "deep" | "bold" | "spot" | "block" | "pedestal" | "geo";
 export const BACKDROPS: Record<Backdrop, { label: string; hint: string }> = {
-  studio: { label: "Studio", hint: "Paper backdrop, soft light" },
-  aura: { label: "Aura", hint: "Brand colors, softly blended" },
-  deep: { label: "Deep", hint: "Dark and moody" },
-  bold: { label: "Bold", hint: "All brand color" },
+  paper: { label: "Matte paper", hint: "Warm ivory sweep" },
+  studio: { label: "Soft studio", hint: "Tinted paper, soft light" },
+  glow: { label: "Radial glow", hint: "Light behind the product" },
+  aura: { label: "Aura", hint: "Colors softly blended" },
+  deep: { label: "Midnight", hint: "Dark and moody" },
+  bold: { label: "Bold", hint: "All one color" },
+  spot: { label: "Spotlight", hint: "A beam on a dark stage" },
+  block: { label: "Color block", hint: "An arch of solid color" },
+  pedestal: { label: "Pedestal", hint: "The product on a podium" },
+  geo: { label: "Geometric", hint: "Crisp shapes" },
+};
+
+/** An option set's keys, for a schema's enum. */
+export const keys = <T extends string>(o: Record<T, unknown>) => Object.keys(o) as [T, ...T[]];
+
+/** Where a drawn backdrop takes its colors from. */
+export type Tones = "brand" | "photo" | "blend";
+export const TONES: Record<Tones, { label: string; hint: string }> = {
+  brand: { label: "Brand colors", hint: "From the brand kit" },
+  photo: { label: "Photo colors", hint: "The product's own" },
+  blend: { label: "Blended", hint: "Brand and product mixed" },
 };
 
 /** How the product is shown, on either look: on its own, or the store's photos as prints. */
@@ -199,11 +227,24 @@ export interface Box {
 }
 
 /** Parts the marketer can leave out: shadow is every drop shadow (under the product or its prints, and the button's). */
-export type Hidden = "logo" | "price" | "shadow";
-export const HIDDEN: Record<Hidden, string> = { logo: "Logo", price: "Price tag", shadow: "Shadows" };
+export type Hidden = "logo" | "headline" | "description" | "product" | "price" | "cta" | "shadow";
+export const HIDDEN: Record<Hidden, string> = { logo: "Logo", headline: "Headline", description: "Subheadline", product: "Product", price: "Price tag", cta: "Button", shadow: "Shadows" };
 
-/** The parts drawn in code that the marketer can drag and resize. */
-export type Part = "logo" | "copy" | "cta";
+/** The parts drawn in code that the marketer can drag and resize. The description moves with the copy until it is placed on its own. */
+export type Part = "logo" | "copy" | "description" | "cta";
+
+/** A text layer's typography as the marketer set it in the editor; what's missing is the format's. Size in frame pixels, tracking in ems. */
+export interface TextStyle {
+  size?: number;
+  weight?: 400 | 500 | 600 | 700 | 800 | 900;
+  align?: "start" | "center" | "end";
+  leading?: number;
+  tracking?: number;
+  ink?: string;
+}
+export type TextLayer = "headline" | "description";
+/** Fonts the editor offers besides the brand's: on Google Fonts in every weight from 400 to 800. */
+export const FONTS = ["Inter", "DM Sans", "Manrope", "Poppins", "Montserrat", "Outfit", "Sora", "Archivo", "Playfair Display", "Fraunces"];
 /** Where a part was dragged (its top-left, in frame pixels) and its size against the format's layout. */
 export interface Spot {
   x: number;
@@ -235,6 +276,8 @@ export interface Layers {
     look?: Look | "photo";
     blur?: number;
     backdrop?: Backdrop;
+    /** The palette's source when not the brand kit: the product photo's colors, or both blended. */
+    tones?: Exclude<Tones, "brand">;
     card?: Card;
     palette?: Palette;
     /** The store photo a Detail or Poster shows: a new background for it keeps the same photo. */
@@ -261,10 +304,12 @@ export interface Layers {
   style: { heading: string; body: string; cta: string; ctaText: string; ink?: string; logoInk?: string; ownButton?: boolean };
   /** Parts the marketer asked to leave out. */
   hide?: Hidden[];
+  /** The headline's and description's typography from the editor. */
+  type?: Partial<Record<TextLayer, TextStyle>>;
   /** Where the marketer moved things in the editor. A part not here sits where the format puts it. */
   place?: Partial<Record<Part, Spot>> & { product?: Box };
-  /** What the renderer picked from the background (text color, logo backing), kept so the editor shows the same. */
-  drawn?: { ink: string; logoInk: string; plate: string | null };
+  /** What the renderer picked from the background (text color, logo backing), kept so the editor shows the same. A one-ink logo is drawn in logoInk. */
+  drawn?: { ink: string; logoInk: string; plate: string | null; mono?: boolean };
   /** Copy the marketer typed themselves: revisions keep it. */
   locked: { headline: boolean; description: boolean; cta: boolean };
 }
@@ -350,14 +395,14 @@ export const tidyHeadline = (headline: string) => headline.replace(/\n(?=\S+$)/,
 export function fitsScene(l: Layers, painted: Layers) {
   const f = frameOf(l);
   const moved = !!l.place?.product && !same(l.place.product, painted.product?.box);
-  const clear = f.product.top !== null || !!l.place?.copy || textBottom(l.copy, f) + TEXT_GAP <= (l.product?.box?.top ?? Infinity);
+  const clear = f.product.top !== null || !!l.place?.copy || textBottom(l, f) + TEXT_GAP <= (l.product?.box?.top ?? Infinity);
   return !painted.background.grounded || (l.product?.scale === painted.product?.scale && !moved && clear);
 }
 
 /** The copy block as drawn: where the marketer placed it, or where the format puts it. */
 export function copyBlock(l: Layers) {
   const f = frameOf(l);
-  const height = textBottom(l.copy, f) - f.textTop;
+  const height = textBottom(l, f) - f.textTop;
   const s = l.place?.copy ?? { x: f.margin, y: f.copyArea ? Math.round((f.copyArea[0] + f.copyArea[1] - height) / 2) : f.textTop, scale: 1 };
   return { ...s, width: f.textW * s.scale, bottom: s.y + height * s.scale };
 }
@@ -366,24 +411,37 @@ export function copyBlock(l: Layers) {
 const headlineLines = (text: string, size: number, f: Frame) =>
   text.split("\n").reduce((n, part) => n + Math.max(1, Math.ceil((part.length * size * 0.55) / f.textW)), 0);
 
-/** Largest headline size whose wrapped lines fit in 3 lines and the frame's headline height. */
+/** A word's width in ems in a heavy sans (Inter ExtraBold, measured): m and w wide, capitals wider, i, l, t and stops narrow. */
+const ems = (word: string) => [...word].reduce((n, ch) => n + (/[mwMW@]/.test(ch) ? 1 : /[ijlft.,:;'!|()-]/.test(ch) ? 0.36 : /[A-Z]/.test(ch) ? 0.72 : 0.62), 0);
+
+/** Largest headline size whose wrapped lines fit in 3 lines and the frame's headline height, its longest word (which can't wrap) in the column. */
 export function headlineSize(text: string, f: Frame = INTERSTITIAL) {
-  return f.sizes.find((size) => headlineLines(text, size, f) <= 3 && headlineLines(text, size, f) * size <= f.maxHeadline) ?? f.sizes.at(-1)!;
+  const word = Math.max(...text.split(/\s+/).map(ems));
+  return f.sizes.find((size) => headlineLines(text, size, f) <= 3 && headlineLines(text, size, f) * size <= f.maxHeadline && word * size <= f.textW) ?? f.sizes.at(-1)!;
 }
 
-/** Where the text block ends: the product is sized to the space between it and the surface. */
-export function textBottom(copy: Layers["copy"], f: Frame = INTERSTITIAL) {
-  const size = headlineSize(copy.headline, f);
-  const descLines = copy.description && !f.headlineOnly ? Math.ceil((copy.description.length * f.body * 0.5) / f.textW) : 0;
+/** What the text's height depends on: the copy, its typography, and whether the description was placed on its own. */
+type Text = Pick<Layers, "copy"> & Partial<Pick<Layers, "type" | "place">>;
+/** The headline's size: the marketer's, else the largest that fits. */
+export const headlineOf = (t: Text, f: Frame) => t.type?.headline?.size ?? headlineSize(t.copy.headline, f);
+/** The description's size: the marketer's, else the format's. */
+export const bodyOf = (t: Text, f: Frame) => t.type?.description?.size ?? f.body;
+
+/** Where the text block ends: the product is sized to the space between it and the surface. A description placed on its own isn't in it. */
+export function textBottom(t: Text, f: Frame = INTERSTITIAL) {
+  const { copy, type } = t;
+  const [size, body] = [headlineOf(t, f), bodyOf(t, f)];
+  const descLines = copy.description && !f.headlineOnly && !t.place?.description ? Math.ceil((copy.description.length * body * 0.5) / f.textW) : 0;
   const offer = copy.offer ? offerBadge(f).height + offerBadge(f).gap : 0;
-  return f.textTop + offer + headlineLines(copy.headline, size, f) * size + (descLines ? Math.round(f.body * 0.67) + descLines * Math.round(f.body * 1.24) : 0);
+  const headline = headlineLines(copy.headline, size, f) * size * (type?.headline?.leading ?? 1);
+  return f.textTop + offer + headline + (descLines ? Math.round(body * 0.67) + descLines * Math.round(body * (type?.description?.leading ?? 1.24)) : 0);
 }
 
 /** The offer badge above the headline, sized by the format's body text. */
 export const offerBadge = (f: Frame) => ({ height: Math.round(f.body * 1.4), gap: Math.round(f.body * 0.6), font: Math.round(f.body * 0.8) });
 
 /** The store's photos shown as prints instead of the product on its own. A brand ad has none. */
-export const printed = (l: Layers) => !!l.product && !!l.background.card && l.background.card !== "cutout";
+export const printed = (l: { product: object | null; background: { card?: Card } }) => !!l.product && !!l.background.card && l.background.card !== "cutout";
 
 /** The scene's blur: the marketer's, otherwise the default for how the product sits in it. A brand color or a brand ad stays sharp. */
 export function blurOf(l: Layers) {
@@ -404,12 +462,12 @@ export function focusOf(l: Layers, box: Box) {
  * Product box: standing on the frame's surface (a card floats a little higher), as large as the room allows. It never
  * overlaps the text: a larger scale only grows a product that is limited by width.
  */
-export function productBox(p: NonNullable<Layers["product"]>, size: { width: number; height: number }, copy: Layers["copy"], f: Frame = INTERSTITIAL) {
+export function productBox(p: NonNullable<Layers["product"]>, size: { width: number; height: number }, t: Text, f: Frame = INTERSTITIAL) {
   const card = p.kind === "card";
   if (card && f.photo) return f.photo;
   // A model cut off at the thighs runs off the bottom, except where the copy sits below the product (Spotlight): there it stands behind the copy's band.
   const base = p.bleed && !card && f.align !== "start" ? f.h : f.product.base - (card ? 20 : 0);
-  const room = base - (f.product.top ?? textBottom(copy, f) + TEXT_GAP);
+  const room = base - (f.product.top ?? textBottom(t, f) + TEXT_GAP);
   // Beside the copy, it never reaches into the copy's column.
   const left = f.layout === "side" ? f.margin + f.textW + TEXT_GAP : 0;
   const widest = Math.min(f.product.maxW * (card ? 860 / 760 : 1) * p.scale, 2 * Math.min(f.product.cx - left, f.w - f.product.cx));

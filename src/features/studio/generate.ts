@@ -7,7 +7,7 @@ import type { Json } from "@/adapters/db/types";
 import { safeFetch } from "@/adapters/safe-fetch";
 import { get, put } from "@/adapters/storage";
 import type { ProductImage } from "@/core/catalog";
-import { mix } from "@/core/color";
+import { contrast, mix } from "@/core/color";
 import { explain } from "@/core/errors";
 import type { Kit } from "@/core/kit";
 import type { Brief } from "@/features/brief";
@@ -29,18 +29,22 @@ import {
   posterHeadline,
   printed,
   productBox,
+  TONES,
   type Backdrop,
   type Card,
   type Format,
   type Hidden,
   type Layers,
   type Look,
+  type Tones,
 } from "@/features/composer/layers";
+import { mainOf } from "@/features/composer/backdrop";
 import { render } from "@/features/composer/render";
-import { aroundPrompt, backgroundPrompt, canvas, paintAround, paintBackground, plainBackground, sweep } from "@/features/image/background";
-import { DESIGNS, detailBand, editorialPrint, findDetail, IVORY, WARM } from "@/features/image/composition";
+import { aroundPrompt, backgroundPrompt, canvas, paintAround, paintBackground, photoPalette, plainBackground } from "@/features/image/background";
+import { DESIGNS, detailBand, editorialPrint, findDetail, WARM } from "@/features/image/composition";
 import { critique } from "@/features/image/critic";
 import { findHero, type Hero } from "@/features/image/hero";
+import { untile } from "@/features/image/logo";
 import { cutout, fetchPhoto as loadPhoto } from "@/features/image/photo";
 import { prints } from "@/features/image/prints";
 import { revise } from "./revise";
@@ -53,7 +57,9 @@ async function ensureLogo(supabase: Db, workspaceId: string, brandId: string, ur
   try {
     const res = await safeFetch(url, {}, 10_000);
     if (!res.ok) throw new Error(`The logo's address answered HTTP ${res.status}.`);
-    const png = await sharp(Buffer.from(await res.arrayBuffer()), { density: 300 }).trim().resize({ height: 192, withoutEnlargement: true }).png().toBuffer();
+    // A tile behind the logo (an app icon) goes before trimming: trimmed, its edge would be the logo itself.
+    const flat = await untile(await sharp(Buffer.from(await res.arrayBuffer()), { density: 300 }).png().toBuffer());
+    const png = await sharp(flat).trim().resize({ height: 192, withoutEnlargement: true }).png().toBuffer();
     const path = `${workspaceId}/brands/${brandId}/logo.png`;
     await put(supabase, path, png);
     return { path, note: null };
@@ -127,7 +133,7 @@ async function paintScene(supabase: Db, chosen: Layers, feedback: string[], phot
   if (look === "scene" && l.product?.kind === "cutout" && !l.product.bleed && !framed) {
     const product = await get(supabase, l.product.path);
     const { width = 1, height = 1 } = await sharp(product).metadata();
-    const box = l.place?.product ?? productBox(l.product, { width, height }, l.copy, f);
+    const box = l.place?.product ?? productBox(l.product, { width, height }, l, f);
     const painted = await paintAround(product, box, aroundPrompt(l.background.prompt, feedback, f, !l.hide?.includes("shadow")), f).catch(failed);
     if (painted) return { background: painted, prints: framed, ai: true, layers: { ...l, background: { ...l.background, grounded: true }, product: { ...l.product, box } } };
   } else if (look === "scene") {
@@ -155,7 +161,7 @@ export async function compose(l: Layers, photos: string[], product: string) {
           .then((png) => sharp(png).resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true }).png().toBuffer())
           .catch((e) => (console.error("cutting out the store photo again failed", e), undefined))
       : undefined;
-  if (l.composition === "studio") return { background: await sweep(chosen ?? IVORY, f), prints: await recut(), ai: false, layers: on(chosen ?? IVORY) };
+  if (l.composition === "studio") return { background: await plainBackground(l), prints: await recut(), ai: false, layers: on(mainOf(l)) };
   if (l.composition === "editorial") return { background: await canvas(chosen ?? WARM, f), prints: await editorialPrint(await fetchPhoto(photos[0]), f.photo!), ai: false, layers: on(chosen ?? WARM) };
   // Ads made before Poster keep their Spotlight: the whole product cut out on a band of the brand color, the copy below.
   if (l.composition === "spotlight") return { background: await canvas(brand, f, mix(brand, "#ffffff", 0.78)), prints: await recut(), ai: false, layers: on(brand) };
@@ -169,6 +175,12 @@ export async function compose(l: Layers, photos: string[], product: string) {
   if (close) return { background: await canvas(brand, f), prints: await detailBand(close.buf, f.photo!), ai: false, layers: on(brand, { ...l, background: { ...l.background, source: close.src } }) };
   const poster: Layers = { ...l, composition: "poster", copy: { ...l.copy, headline: posterHeadline(l) }, background: { ...l.background, source: (l.composition === "poster" && source) || photos[0] } };
   const frame = frameOf(poster);
+  // A clean shot stands cut out below the headline, on a lighter field when it would vanish into the brand color (a black bag on black).
+  const cut = await recut();
+  if (cut) {
+    const field = contrast((await photoPalette(cut)).primary, brand) < 2 ? mix(brand, "#ffffff", 0.85) : brand;
+    return { background: await canvas(field, frame), prints: cut, ai: false, layers: on(field, { ...poster, background: { ...poster.background, card: "cutout" } }) };
+  }
   return { background: await canvas(brand, frame), prints: await editorialPrint(await fetchPhoto(poster.background.source!), frame.photo!), ai: false, layers: on(brand, poster) };
 }
 
@@ -242,8 +254,9 @@ export async function createAds(supabase: Db, campaignId: string) {
   const p = c.products;
   const kept = p?.hero as Hero | null;
   const [hero, logo] = await Promise.all([
-    // A hero taken from the product page before its photos were kept is found again, which keeps them.
-    p ? (kept && (p.images as ProductImage[]).some((i) => i.src === kept.src) ? kept : findHero(supabase, p)) : null,
+    // A hero taken from the product page before its photos were kept is found again, which keeps them; so is a card, which
+    // detection made since may cut out (a light grey studio backdrop).
+    p ? (kept?.kind === "cutout" && (p.images as ProductImage[]).some((i) => i.src === kept.src) ? kept : findHero(supabase, p)) : null,
     ensureLogo(supabase, c.workspace_id, c.brand_id, kit.logo?.value),
   ]);
   const { angles, moment } = c.brief as unknown as Brief;
@@ -311,6 +324,7 @@ export interface Refinement {
   price?: Layers["price"];
   look?: Look;
   backdrop?: Backdrop;
+  tones?: Tones;
   card?: Card;
   format?: Format;
   /** From the layout editor; null puts every part back where the format puts it. */
@@ -323,7 +337,17 @@ export interface Refinement {
   offer?: string;
   /** From feedback: the parts left out, and a solid background color (null: the ad's own background again). */
   hide?: Hidden[];
+  /** The headline's and description's typography from the editor. */
+  type?: Layers["type"];
   canvas?: string | null;
+}
+
+/** A drawn backdrop's palette: the brand kit's, the product photo's own colors, or the two halfway between. */
+async function paletteFor(supabase: Db, l: Layers, kit: Partial<Kit>, tones: Tones) {
+  const brand = paletteOf(kit) ?? { primary: l.style.cta, accent: null, secondary: null };
+  if (tones === "brand" || !l.product) return brand;
+  const photo = await photoPalette(await get(supabase, l.product.path));
+  return tones === "photo" ? photo : { primary: mix(brand.primary, photo.primary, 0.5), accent: photo.primary, secondary: brand.accent };
 }
 
 /**
@@ -347,27 +371,31 @@ export async function refine(supabase: Db, adId: string, asked: Refinement) {
   };
   if (feedback) saved(await supabase.from("feedback").insert({ variant_id: parent.id, text: feedback }));
   const r = feedback ? await revise(own, await feedbackFor(supabase, adId), parent.kit.voice?.value ?? null) : null;
-  const { price, look: lookAsked, backdrop, card, format, place, colors = {}, blur, offer, hide, canvas }: Refinement = {
+  const { price, look: lookAsked, backdrop, tones, card, format, place, colors = {}, blur, offer, hide, canvas, type }: Refinement = {
     ...r?.settings,
     ...Object.fromEntries(Object.entries(asked).filter(([, v]) => v !== undefined)),
   };
   const recanvased = canvas !== undefined && (canvas ?? undefined) !== parent.layers.background.canvas;
-  // A solid color shows on a flat background: an AI-scene ad gets the brand-color look for it.
-  const look = lookAsked ?? (recanvased && canvas && !own.composition && (own.background.look ?? "scene") === "scene" ? "plain" : undefined);
+  const rebackdropped = backdrop !== undefined && backdrop !== parent.layers.background.backdrop;
+  const retoned = tones !== undefined && tones !== (parent.layers.background.tones ?? "brand");
+  // A solid color or a drawn backdrop isn't painted: an AI-scene ad gets the brand-color look for it.
+  const drawn = (recanvased && !!canvas) || rebackdropped || retoned;
+  const look = lookAsked ?? (drawn && !own.composition && (own.background.look ?? "scene") === "scene" ? "plain" : undefined);
   const repriced = price !== undefined && !same(price, parent.layers.price);
   const relooked = look !== undefined && look !== (parent.layers.background.look ?? "scene");
   const reformatted = format !== undefined && format !== (parent.layers.format ?? "interstitial");
-  const rebackdropped = backdrop !== undefined && backdrop !== parent.layers.background.backdrop;
   const recarded = card !== undefined && card !== parent.layers.background.card;
-  const relook = relooked || reformatted || rebackdropped || recarded;
+  // Studio draws any backdrop in its own layout.
+  const relook = relooked || reformatted || (rebackdropped && own.composition !== "studio") || recarded;
   const placed = place !== undefined && !same(place, parent.layers.place);
   const restyled = (Object.keys(colors) as (keyof typeof colors)[]).filter((k) => colors[k] !== parent.layers.style[k]);
   const reblurred = blur !== undefined && blur !== blurOf(parent.layers);
   const reoffered = offer !== undefined && offer !== (parent.layers.copy.offer ?? "");
+  const retyped = type !== undefined && !same(type, parent.layers.type ?? {});
   const hidden = hide ?? parent.layers.hide ?? [];
   const toggled = (Object.keys(HIDDEN) as Hidden[]).filter((p) => hidden.includes(p) !== !!parent.layers.hide?.includes(p));
-  // New pixels: a canvas color, or shadows painted into the scene or the prints.
-  const repixeled = recanvased || (toggled.includes("shadow") && (!!parent.layers.background.grounded || printed(parent.layers)));
+  // New pixels: a canvas color, a backdrop or its colors, or shadows painted into the scene or the prints.
+  const repixeled = recanvased || rebackdropped || retoned || (toggled.includes("shadow") && (!!parent.layers.background.grounded || printed(parent.layers)));
   let layers: Layers = {
     ...own,
     copy: { ...own.copy, offer: reoffered ? offer || undefined : own.copy.offer },
@@ -378,8 +406,11 @@ export async function refine(supabase: Db, adId: string, asked: Refinement) {
       backdrop: backdrop ?? own.background.backdrop,
       card: card ?? own.background.card,
       // Versions made before palettes were kept take the brand's from its kit.
-      palette: own.background.palette ?? paletteOf(parent.kit),
+      palette: retoned ? await paletteFor(supabase, own, parent.kit, tones) : (own.background.palette ?? paletteOf(parent.kit)),
+      ...(retoned && { tones: tones === "brand" ? undefined : tones }),
       ...(reblurred && { blur }),
+      // A drawn backdrop or its colors replace a solid color, unless one is asked for too.
+      ...((rebackdropped || retoned) && { canvas: undefined }),
       ...(recanvased && { canvas: canvas ?? undefined }),
     },
     format: format ?? own.format,
@@ -390,12 +421,14 @@ export async function refine(supabase: Db, adId: string, asked: Refinement) {
     // A button color the marketer chose is drawn as chosen.
     style: { ...own.style, ...colors, ...((colors.cta || colors.ctaText) && { ownButton: true }) },
     hide: hidden.length ? hidden : undefined,
+    type: retyped ? type : own.type,
   };
   const typed = [
     ...edited.map((k) => `Your ${k === "cta" ? "button text" : k}`),
     ...(repriced ? [price ? "Your price" : "Price tag hidden"] : []),
     ...(relooked ? [`Background: ${LOOKS[look!].label}`] : []),
     ...(rebackdropped ? [`Backdrop: ${BACKDROPS[backdrop!].label}`] : []),
+    ...(retoned ? [`Colors: ${TONES[tones!].label}`] : []),
     ...(recarded ? [`Product: ${CARDS[card!].label}`] : []),
     ...(reformatted ? [`Format: ${FRAMES[format!].label}`] : []),
     ...(placed ? [place ? "Your layout" : "Layout reset"] : []),
@@ -403,6 +436,7 @@ export async function refine(supabase: Db, adId: string, asked: Refinement) {
     ...restyled.filter((k) => k === "heading" || k === "body").map((k) => `${k === "heading" ? "Headline" : "Body"} font: ${colors[k]}`),
     ...(reblurred ? [blur ? `Background blur ${blur}` : "Sharp background"] : []),
     ...(reoffered ? [offer ? "Your offer" : "Offer removed"] : []),
+    ...(retyped ? ["Your text styles"] : []),
     ...toggled.map((p) => `${HIDDEN[p]} ${hidden.includes(p) ? "removed" : "back"}`),
     ...(recanvased ? [canvas ? `Background color ${canvas}` : "Original background color"] : []),
   ];
@@ -417,6 +451,7 @@ export async function refine(supabase: Db, adId: string, asked: Refinement) {
       ...(restyled.length ? ["colors"] : []),
       ...(reblurred ? ["blur"] : []),
       ...(reoffered ? ["offer"] : []),
+      ...(retyped ? ["type"] : []),
     ];
     return track(supabase, "copy_edited", { adId, fields });
   }
@@ -447,11 +482,11 @@ export async function refine(supabase: Db, adId: string, asked: Refinement) {
 /**
  * One of the product's store photos for some of its ads, each as a new version: prepared like the hero (a clean shot cut
  * out, else shown whole as a card) without changing the product's own photo or other ads. Studio keeps its backdrop and
- * an ad without prints redraws on its background; a composition prepares its photo layer again (no AI), and a scene
- * painted around the old product, or prints on a scene, is painted again.
+ * an ad without prints redraws on its background; a composition prepares its photo layer again (no AI, but Detail has a
+ * vision model check it's a close-up), and a scene painted around the old product, or prints on a scene, is painted again.
  */
 export async function setPhoto(supabase: Db, adIds: string[], src: string) {
-  const { data: ads, error } = await supabase.from("ads").select("id, products(id, workspace_id, images, url)").in("id", adIds);
+  const { data: ads, error } = await supabase.from("ads").select("id, products(id, workspace_id, images, url, title)").in("id", adIds);
   const p = ads?.[0]?.products;
   if (error || !p || ads.length !== adIds.length || ads.some((a) => a.products?.id !== p.id) || !(p.images as ProductImage[]).some((i) => i.src === src))
     throw new Error("That isn't one of this product's photos.");
@@ -462,14 +497,31 @@ export async function setPhoto(supabase: Db, adIds: string[], src: string) {
       const parent = await newest(supabase, adId, true);
       const l = parent.layers;
       if (!l.product) return;
+      const product = { ...l.product, path: hero.path, kind: hero.kind, bleed: hero.bleed, src, box: undefined };
+      // A backdrop in the photo's colors takes the new photo's.
+      const tones = l.background.tones;
+      const recolored = !!tones && (l.background.look === "plain" || !!l.composition);
+      // Detail shows only a real close-up: any other photo, or one that can't be checked, makes it a Poster of that photo.
+      const close =
+        l.composition !== "detail" ||
+        (await fetchPhoto(src)
+          .then((buf) => findDetail([{ src, buf }], frameOf(l).photo!, p.title, `${l.copy.headline} ${l.copy.description}`))
+          .catch((e) => (console.error("close-up check failed", e), null)));
       const layers: Layers = {
         ...l,
-        product: { ...l.product, path: hero.path, kind: hero.kind, bleed: hero.bleed, src, box: undefined },
+        composition: close ? l.composition : "poster",
+        product,
         // Detail and Poster show their photo from its source.
-        background: { ...l.background, prints: undefined, ...((l.composition === "detail" || l.composition === "poster") && { source: src }) },
+        background: {
+          ...l.background,
+          prints: undefined,
+          ...((l.composition === "detail" || l.composition === "poster") && { source: src }),
+          ...(recolored && { palette: await paletteFor(supabase, { ...l, product }, parent.kit, tones) }),
+        },
         place: l.place && { ...l.place, product: undefined },
       };
-      await (l.composition === "studio" || (!l.composition && !l.background.grounded && !printed(l)) ? redraw : repaint)(supabase, parent, layers, "Your product photo");
+      const summary = close ? "Your product photo" : "Your product photo\nNot a close-up, so this ad shows it whole as a Poster";
+      await (!recolored && (l.composition === "studio" || (!l.composition && !l.background.grounded && !printed(l))) ? redraw : repaint)(supabase, parent, layers, summary);
     }),
   );
   await track(supabase, "photo_chosen", { ads: adIds.length });

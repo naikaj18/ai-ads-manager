@@ -5,12 +5,16 @@ import { track } from "@/adapters/db/events";
 import { db, saved } from "@/adapters/db/server";
 import { guard } from "@/adapters/guard";
 import { signedUrls } from "@/adapters/storage";
-import { MAX_BLUR, type Layers } from "@/features/composer/layers";
+import { BACKDROPS, HIDDEN, keys, MAX_BLUR, TONES, type Layers } from "@/features/composer/layers";
 import { drawnOf, refine, retry, setPhoto } from "./generate";
 
 const id = z.string().uuid();
 const spot = z.object({ x: z.number().min(-2000).max(2000), y: z.number().min(-2000).max(2000), scale: z.number().min(0.4).max(2.5) }).optional();
 const hex = z.string().regex(/^#[0-9a-f]{6}$/i);
+const font = z.string().regex(/^[A-Za-z0-9 ]{2,40}$/);
+const textStyle = z
+  .object({ size: z.number().min(12).max(400), weight: z.literal([400, 500, 600, 700, 800, 900]), align: z.enum(["start", "center", "end"]), leading: z.number().min(0.7).max(2.5), tracking: z.number().min(-0.2).max(0.5), ink: hex })
+  .partial();
 const Refinement = z.object({
   feedback: z.string().trim().max(500).optional(),
   copy: z
@@ -22,19 +26,25 @@ const Refinement = z.object({
     .nullable()
     .optional(),
   look: z.enum(["scene", "plain"]).optional(),
-  backdrop: z.enum(["studio", "aura", "deep", "bold"]).optional(),
+  backdrop: z.enum(keys(BACKDROPS)).optional(),
+  tones: z.enum(keys(TONES)).optional(),
   card: z.enum(["cutout", "print", "tilted", "fan"]).optional(),
   format: z.enum(["interstitial", "story", "feed", "landscape"]).optional(),
   place: z
     .object({
       logo: spot,
       copy: spot,
+      description: spot,
       cta: spot,
       product: z.object({ left: z.number().int(), top: z.number().int(), width: z.number().int().min(20).max(2000), height: z.number().int().min(20).max(2000) }).optional(),
     })
     .nullable()
     .optional(),
-  colors: z.object({ ink: hex, logoInk: hex, cta: hex, ctaText: hex }).partial().optional(),
+  colors: z.object({ ink: hex, logoInk: hex, cta: hex, ctaText: hex, heading: font, body: font }).partial().optional(),
+  type: z.object({ headline: textStyle, description: textStyle }).partial().optional(),
+  hide: z.array(z.enum(keys(HIDDEN))).optional(),
+  /** A solid background color; null: the ad's own background again. */
+  canvas: hex.nullable().optional(),
   blur: z.number().int().min(0).max(MAX_BLUR).optional(),
   /** Empty removes the badge. */
   offer: z.string().trim().max(32).optional(),
