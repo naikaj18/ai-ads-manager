@@ -193,8 +193,9 @@ async function paintVariant(supabase: Db, id: string) {
   try {
     const hero = v.ads.products?.hero as Hero | null;
     const images = (v.ads.products?.images as ProductImage[] | undefined) ?? [];
-    const photos = [...new Set([hero?.src, ...images.map((i) => i.src)].filter((src) => !!src))] as string[];
     const planned = v.layers as unknown as Layers;
+    // The ad's own photo first: its prints, Editorial's frame and Studio's cut-out are made from it.
+    const photos = [...new Set([planned.product?.src, hero?.src, ...images.map((i) => i.src)].filter((src) => !!src))] as string[];
     const feedback = await feedbackFor(supabase, v.ad_id);
     const { background: painted, prints: framed, ai, layers: l, note } = planned.composition ? await compose(planned, feedback, photos, v.ads.products?.title ?? "") : await paintScene(supabase, planned, feedback, photos);
     const base = `${v.workspace_id}/${id}`;
@@ -447,6 +448,37 @@ export async function refine(supabase: Db, adId: string, asked: Refinement) {
   if (!r.repaint && same(layers, { ...parent.layers, background: { ...parent.layers.background, palette: layers.background.palette } })) return summary;
   await (!r.repaint && !relook && !repixeled && parent.style === "scene" && fitsScene(layers, parent.layers) ? redraw : repaint)(supabase, parent, layers, summary);
   return summary;
+}
+
+/**
+ * One of the product's store photos for some of its ads, each as a new version: prepared like the hero (a clean shot cut
+ * out, else shown whole as a card) without changing the product's own photo or other ads. Studio keeps its backdrop and
+ * an ad without prints redraws on its background; a composition prepares its photo layer again (no AI), and a scene
+ * painted around the old product, or prints on a scene, is painted again.
+ */
+export async function setPhoto(supabase: Db, adIds: string[], src: string) {
+  const { data: ads, error } = await supabase.from("ads").select("id, products(id, workspace_id, images, url)").in("id", adIds);
+  const p = ads?.[0]?.products;
+  if (error || !p || ads.length !== adIds.length || ads.some((a) => a.products?.id !== p.id) || !(p.images as ProductImage[]).some((i) => i.src === src))
+    throw new Error("That isn't one of this product's photos.");
+  const hero = await findHero(supabase, p, src, false);
+  if (!hero) throw new Error("This photo couldn't be loaded. Pick another one.");
+  await Promise.all(
+    adIds.map(async (adId) => {
+      const parent = await newest(supabase, adId, true);
+      const l = parent.layers;
+      if (!l.product) return;
+      const layers: Layers = {
+        ...l,
+        product: { ...l.product, path: hero.path, kind: hero.kind, bleed: hero.bleed, src, box: undefined },
+        // Detail and Poster show their photo from its source.
+        background: { ...l.background, prints: undefined, ...((l.composition === "detail" || l.composition === "poster") && { source: src }) },
+        place: l.place && { ...l.place, product: undefined },
+      };
+      await (l.composition === "studio" || (!l.composition && !l.background.grounded && !printed(l)) ? redraw : repaint)(supabase, parent, layers, "Your product photo");
+    }),
+  );
+  await track(supabase, "photo_chosen", { ads: adIds.length });
 }
 
 /** A failed version tries again as it was. */
