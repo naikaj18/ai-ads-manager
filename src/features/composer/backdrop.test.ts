@@ -36,6 +36,17 @@ describe("buttonOn", () => {
     expect(buttonOn({ ...studio, composition: "detail", background: { ...studio.background, color: "#2374AB" } })).toMatchObject({ cta: "#ffffff", ctaText: "#2374AB" });
   });
 
+  it("keeps the button the marketer chose, even on a canvas of nearly its color", () => {
+    const detail = { ...on("studio"), composition: "detail" as const };
+    const chosen = { ...detail, background: { ...detail.background, color: "#2374AB" }, style: { ...detail.style, cta: "#1f4a6e", ctaText: "#ffffff", ownButton: true } };
+    expect(buttonOn(chosen)).toMatchObject({ cta: "#1f4a6e", ctaText: "#ffffff" });
+  });
+
+  it("checks the button against a solid color the marketer asked for", () => {
+    const bold = on("bold");
+    expect(buttonOn({ ...bold, background: { ...bold.background, canvas: "#2374AB" } })).toMatchObject({ cta: "#ffffff", ctaText: "#2374AB" });
+  });
+
   it("leaves AI scenes and versions made before backdrops alone", () => {
     const bold = on("bold");
     expect(buttonOn({ ...bold, background: { ...bold.background, look: "scene" } }).cta).toBe("#2374AB");

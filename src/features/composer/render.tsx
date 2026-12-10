@@ -139,13 +139,13 @@ export async function render(l: Layers, a: { background: Buffer; product: Buffer
   if (kind && productImage && box) {
     const img = await sharp(productImage).resize(box.width, box.height).png().toBuffer();
     // A grounded scene already has the product's real shadow.
-    if (!l.background.grounded && !bleed && !prints) out.push({ input: shadow(kind, box, f) });
+    if (!l.background.grounded && !bleed && !prints && !l.hide?.includes("shadow")) out.push({ input: shadow(kind, box, f) });
     out.push({ input: kind === "card" && !prints ? await rounded(img, box.width, box.height) : img, left: box.left, top: box.top });
   }
 
   const brand = l.place?.logo ?? { x: f.margin - 8, y: f.logo.top, scale: 1 };
   const logoH = Math.round(f.logo.h * brand.scale);
-  const logo = a.logo && (await sharp(a.logo).resize({ height: logoH, width: Math.round((380 * logoH) / 64), fit: "inside" }).png().toBuffer());
+  const logo = a.logo && !l.hide?.includes("logo") && (await sharp(a.logo).resize({ height: logoH, width: Math.round((380 * logoH) / 64), fit: "inside" }).png().toBuffer());
   const logoInfo = logo && { src: `data:image/png;base64,${logo.toString("base64")}`, width: (await sharp(logo).metadata()).width ?? 200 };
   // The area around the logo decides its backing.
   const area = within({ left: brand.x - 16, top: brand.y - 16, width: (440 * logoH) / 64, height: logoH + 46 }, f);

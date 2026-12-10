@@ -198,6 +198,10 @@ export interface Box {
   height: number;
 }
 
+/** Parts the marketer can leave out: shadow is every drop shadow (under the product or its prints, and the button's). */
+export type Hidden = "logo" | "price" | "shadow";
+export const HIDDEN: Record<Hidden, string> = { logo: "Logo", price: "Price tag", shadow: "Shadows" };
+
 /** The parts drawn in code that the marketer can drag and resize. */
 export type Part = "logo" | "copy" | "cta";
 /** Where a part was dragged (its top-left, in frame pixels) and its size against the format's layout. */
@@ -235,6 +239,8 @@ export interface Layers {
     palette?: Palette;
     /** The store photo a Detail or Poster shows: a new background for it keeps the same photo. */
     source?: string;
+    /** A solid color the marketer asked for, in place of the brand backdrop or a composition's own canvas. */
+    canvas?: string;
   };
   /**
    * 2 + 3. The store's own photo, cut out or shown as a card, and where it sits once placed. Null for a brand ad.
@@ -247,8 +253,13 @@ export interface Layers {
   copy: { headline: string; description: string; cta: string; offer?: string };
   /** Only from real store prices: never invented. */
   price: { now: string; was: string | null } | null;
-  /** Ink and logoInk (the brand's name, when there is no logo file): colors the marketer chose; otherwise each is picked from the pixels behind it. */
-  style: { heading: string; body: string; cta: string; ctaText: string; ink?: string; logoInk?: string };
+  /**
+   * Ink and logoInk (the brand's name, when there is no logo file): colors the marketer chose; otherwise each is picked
+   * from the pixels behind it. ownButton: the marketer chose the button's colors, kept even where they barely stand out.
+   */
+  style: { heading: string; body: string; cta: string; ctaText: string; ink?: string; logoInk?: string; ownButton?: boolean };
+  /** Parts the marketer asked to leave out. */
+  hide?: Hidden[];
   /** Where the marketer moved things in the editor. A part not here sits where the format puts it. */
   place?: Partial<Record<Part, Spot>> & { product?: Box };
   /** What the renderer picked from the background (text color, logo backing), kept so the editor shows the same. */

@@ -14,10 +14,10 @@ const FAN = [
 
 /**
  * The store's own photos as prints, in the hero's shape from 4:5 up to square (each cropped around what matters in it),
- * with a thin white border, slightly rounded corners and a soft shadow. One print, the same print turned a little, or
- * up to three fanned like a hand of cards.
+ * with a thin white border, slightly rounded corners and a soft shadow unless left out. One print, the same print turned
+ * a little, or up to three fanned like a hand of cards.
  */
-export async function prints(photos: Buffer[], card: Card) {
+export async function prints(photos: Buffer[], card: Card, shadow = true) {
   const shown = photos.slice(0, card === "fan" ? 3 : 1);
   const w = shown.length > 1 ? 600 : 900;
   const { width = 1, height = 1 } = await sharp(photos[0]).metadata();
@@ -33,7 +33,7 @@ export async function prints(photos: Buffer[], card: Card) {
         .jpeg({ quality: 90 })
         .toBuffer();
       const [x, y] = [W / 2 + dx - w / 2, H / 2 + dy - h / 2];
-      return `<g transform="rotate(${deg} ${x + w / 2} ${y + h / 2})"><rect x="${x}" y="${y + 26}" width="${w}" height="${h}" rx="${r}" opacity="0.35" filter="url(#s)"/><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="#fff"/><image href="data:image/jpeg;base64,${jpg.toString("base64")}" x="${x + b}" y="${y + b}" width="${w - 2 * b}" height="${h - 2 * b}"/></g>`;
+      return `<g transform="rotate(${deg} ${x + w / 2} ${y + h / 2})">${shadow ? `<rect x="${x}" y="${y + 26}" width="${w}" height="${h}" rx="${r}" opacity="0.35" filter="url(#s)"/>` : ""}<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="#fff"/><image href="data:image/jpeg;base64,${jpg.toString("base64")}" x="${x + b}" y="${y + b}" width="${w - 2 * b}" height="${h - 2 * b}"/></g>`;
     }),
   );
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><filter id="s" filterUnits="userSpaceOnUse" x="${-W}" y="${-H}" width="${3 * W}" height="${3 * H}"><feGaussianBlur stdDeviation="30"/></filter>${cards.toReversed().join("")}</svg>`;

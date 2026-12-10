@@ -36,4 +36,19 @@ describe("render", () => {
     const across = [...Array(538).keys()].map((d) => Math.abs(at(540 + d, 1500) - at(541 + d, 1500)));
     expect(Math.max(...steps, ...across)).toBeLessThanOrEqual(10);
   }, 20000);
+
+  it("leaves out the shadows, logo and price the marketer removed", async () => {
+    const background = await sharp({ create: { width: 1080, height: 1920, channels: 3, background: "#ffffff" } }).png().toBuffer();
+    const product = await sharp({ create: { width: 600, height: 400, channels: 4, background: "#202020ff" } }).png().toBuffer();
+    const copy = { headline: "Sharp boots.", description: "", cta: "Shop", scene: "" };
+    const l = planLayers({ name: { value: "Thursday", source: "scraped", locked: false, evidence: null } }, copy, { price: 99, compare_at_price: null, currency: "USD", hero: { path: "p", kind: "cutout" } }, null, "plain");
+    const { png } = await render({ ...l, hide: ["shadow", "logo", "price"] }, { background, product, logo: null });
+    const { data, info } = await sharp(png).greyscale().raw().toBuffer({ resolveWithObject: true });
+    const dark = (left: number, top: number, w: number, h: number) =>
+      [...Array(h).keys()].some((y) => [...Array(w).keys()].some((x) => data[(top + y) * info.width + left + x] < 240));
+    // Just below the product's base, where its shadow falls; the logo's corner; the left of the button row, where the price sat.
+    expect(dark(300, 1495, 480, 40)).toBe(false);
+    expect(dark(40, 40, 400, 110)).toBe(false);
+    expect(dark(0, 1580, 300, 116)).toBe(false);
+  }, 20000);
 });

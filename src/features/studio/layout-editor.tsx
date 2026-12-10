@@ -249,9 +249,12 @@ export function LayoutEditor({ adId, variantId, onClose }: Props) {
               <label key={c} className="flex items-center gap-2">
                 <input
                   type="color"
-                  value={(c === "ink" || c === "logoInk" ? (l.style[c] ?? l.drawn![c]) : l.style[c]).slice(0, 7)}
-                  // A new button color brings a readable label with it; the label color can still be changed after.
-                  onChange={(e) => setL({ ...l, style: { ...l.style, [c]: e.target.value, ...(c === "cta" && { ctaText: readableOn(e.target.value) }) } })}
+                  value={(c === "ink" || c === "logoInk" ? (l.style[c] ?? l.drawn![c]) : buttonOn(l)[c]).slice(0, 7)}
+                  // A new button color brings a readable label with it; the label color can still be changed after. The
+                  // button's other color stays as shown, and both are kept as chosen.
+                  onChange={(e) =>
+                    setL({ ...l, style: { ...(c === "cta" || c === "ctaText" ? { ...buttonOn(l), ownButton: true } : l.style), [c]: e.target.value, ...(c === "cta" && { ctaText: readableOn(e.target.value) }) } })
+                  }
                   className="size-8 cursor-pointer rounded border border-line bg-transparent"
                 />
                 {COLORS[c]}
