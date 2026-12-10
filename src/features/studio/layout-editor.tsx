@@ -186,7 +186,7 @@ export function LayoutEditor({ adId, variantId, onClose }: Props) {
               f={f}
               ink={l.style.ink ?? l.drawn!.ink}
               logoInk={l.style.logoInk ?? l.drawn!.logoInk}
-              logo={data.logo ? { src: data.logo } : null}
+              logo={data.logo ? { src: data.logo, tint: l.drawn!.mono ? (l.style.logoInk ?? l.drawn!.logoInk) : undefined } : null}
               plate={l.drawn!.plate}
               fonts={{ heading: fontStack(l.style.heading), body: fontStack(l.style.body) }}
               bind={grab}
@@ -243,8 +243,8 @@ export function LayoutEditor({ adId, variantId, onClose }: Props) {
         )}
         <div className="flex flex-wrap gap-4">
           {(Object.keys(COLORS) as (keyof typeof COLORS)[])
-            // A logo file keeps its own colors: only the brand's name, drawn in its place, takes one.
-            .filter((c) => c !== "logoInk" || !data.logo)
+            // A logo in several colors keeps them: a one-ink logo, or the brand's name drawn in its place, takes one.
+            .filter((c) => c !== "logoInk" || !data.logo || l.drawn!.mono)
             .map((c) => (
               <label key={c} className="flex items-center gap-2">
                 <input

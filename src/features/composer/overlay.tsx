@@ -9,7 +9,7 @@ interface Props {
   f: Frame;
   ink: string;
   logoInk: string;
-  logo: { src: string; width?: number } | null;
+  logo: { src: string; width?: number; tint?: string } | null;
   plate: string | null;
   /** Font-family names: Satori's registered ones, or the browser's. */
   fonts: { heading: string; body: string };
@@ -48,7 +48,14 @@ export function Overlay({ l, f, ink, logoInk, logo, plate, fonts, bind }: Props)
             background: plate ?? "transparent",
           }}
         >
-          {logo ? (
+          {logo?.tint ? (
+            // The editor's preview of a one-ink logo: its shape in the color it is drawn in (the PNG gets it tinted already).
+            <div style={{ display: "flex", position: "relative" }}>
+              {/* eslint-disable-next-line jsx-a11y/alt-text -- sizes the tinted shape */}
+              <img src={logo.src} style={{ height: logoH, width: "auto", visibility: "hidden" }} />
+              <div style={{ position: "absolute", inset: 0, background: logo.tint, maskImage: `url("${logo.src}")`, maskSize: "100% 100%", WebkitMaskImage: `url("${logo.src}")`, WebkitMaskSize: "100% 100%" }} />
+            </div>
+          ) : logo ? (
             // The style too: the editor's page CSS sets img height to auto, which would show the file at its own size.
             // eslint-disable-next-line jsx-a11y/alt-text -- drawn by Satori, or a preview of that drawing
             <img src={logo.src} width={logo.width} height={logoH} style={{ height: logoH, width: logo.width ?? "auto" }} />

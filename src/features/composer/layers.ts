@@ -149,7 +149,8 @@ const BELOW = { sizes: [112, 98, 86, 76], maxHeadline: 230 };
 const COMPOSED: Record<Composition, Partial<Frame>> = {
   studio: { align: "center", float: true, cta: ROW, product: { cx: 540, base: 1676, maxW: 936, top: null } },
   detail: { ...BELOW, align: "start", cta: ROW, photo: { left: 0, top: 740, width: 1080, height: 920 }, copyArea: [168, 700] },
-  poster: { align: "start", cta: ROW, sizes: [216, 192, 168, 148, 128], maxHeadline: 650, headlineOnly: true, photo: { left: 612, top: 1104, width: 396, height: 528 }, copyArea: [176, 1060] },
+  // A clean shot stands cut out below the headline; any other photo is framed there, whole.
+  poster: { align: "start", cta: ROW, sizes: [216, 192, 168, 148, 128], maxHeadline: 650, headlineOnly: true, photo: { left: 408, top: 820, width: 600, height: 840 }, product: { cx: 580, base: 1676, maxW: 900, top: 800 }, copyArea: [176, 760] },
   editorial: { ...BELOW, align: "start", cta: ROW, photo: { left: 72, top: 176, width: 936, height: 940 }, copyArea: [1156, 1692] },
   spotlight: { ...BELOW, align: "start", cta: ROW, product: { cx: 540, base: 1176, maxW: 936, top: 176 }, copyArea: [1216, 1692] },
 };
@@ -292,8 +293,8 @@ export interface Layers {
   hide?: Hidden[];
   /** Where the marketer moved things in the editor. A part not here sits where the format puts it. */
   place?: Partial<Record<Part, Spot>> & { product?: Box };
-  /** What the renderer picked from the background (text color, logo backing), kept so the editor shows the same. */
-  drawn?: { ink: string; logoInk: string; plate: string | null };
+  /** What the renderer picked from the background (text color, logo backing), kept so the editor shows the same. A one-ink logo is drawn in logoInk. */
+  drawn?: { ink: string; logoInk: string; plate: string | null; mono?: boolean };
   /** Copy the marketer typed themselves: revisions keep it. */
   locked: { headline: boolean; description: boolean; cta: boolean };
 }
@@ -395,9 +396,13 @@ export function copyBlock(l: Layers) {
 const headlineLines = (text: string, size: number, f: Frame) =>
   text.split("\n").reduce((n, part) => n + Math.max(1, Math.ceil((part.length * size * 0.55) / f.textW)), 0);
 
-/** Largest headline size whose wrapped lines fit in 3 lines and the frame's headline height. */
+/** A word's width in ems in a heavy sans (Inter ExtraBold, measured): m and w wide, capitals wider, i, l, t and stops narrow. */
+const ems = (word: string) => [...word].reduce((n, ch) => n + (/[mwMW@]/.test(ch) ? 1 : /[ijlft.,:;'!|()-]/.test(ch) ? 0.36 : /[A-Z]/.test(ch) ? 0.72 : 0.62), 0);
+
+/** Largest headline size whose wrapped lines fit in 3 lines and the frame's headline height, its longest word (which can't wrap) in the column. */
 export function headlineSize(text: string, f: Frame = INTERSTITIAL) {
-  return f.sizes.find((size) => headlineLines(text, size, f) <= 3 && headlineLines(text, size, f) * size <= f.maxHeadline) ?? f.sizes.at(-1)!;
+  const word = Math.max(...text.split(/\s+/).map(ems));
+  return f.sizes.find((size) => headlineLines(text, size, f) <= 3 && headlineLines(text, size, f) * size <= f.maxHeadline && word * size <= f.textW) ?? f.sizes.at(-1)!;
 }
 
 /** Where the text block ends: the product is sized to the space between it and the surface. */

@@ -4,6 +4,7 @@ import satori from "satori";
 import sharp, { type OverlayOptions } from "sharp";
 import { luminance } from "@/core/color";
 import { plainBackground } from "@/features/image/background";
+import { oneInk, tint } from "@/features/image/logo";
 import { buttonOn } from "./backdrop";
 import { loadFont } from "./fonts";
 import { blurOf, copyBlock, FOCUS_SHARP, focusOf, frameOf, printed, productBox, type Box, type Frame, type Layers } from "./layers";
@@ -146,13 +147,15 @@ export async function render(l: Layers, a: { background: Buffer; product: Buffer
   const brand = l.place?.logo ?? { x: f.margin - 8, y: f.logo.top, scale: 1 };
   const logoH = Math.round(f.logo.h * brand.scale);
   const logo = a.logo && !l.hide?.includes("logo") && (await sharp(a.logo).resize({ height: logoH, width: Math.round((380 * logoH) / 64), fit: "inside" }).png().toBuffer());
-  const logoInfo = logo && { src: `data:image/png;base64,${logo.toString("base64")}`, width: (await sharp(logo).metadata()).width ?? 200 };
-  // The area around the logo decides its backing.
+  // The area around the logo decides its color, or its backing.
   const area = within({ left: brand.x - 16, top: brand.y - 16, width: (440 * logoH) / 64, height: logoH + 46 }, f);
   // Measured under the wash behind the copy, which reaches up behind the logo.
   const areaLum = await regionLum(out.length ? await sharp(bg).composite(out).png().toBuffer() : bg, area);
-  const plate = (logo && (await logoPlate(logo, areaLum))) || null;
   const logoInk = l.style.logoInk ?? (contrast(areaLum, 1) > contrast(areaLum, 0) ? "#ffffff" : "#141414");
+  const mono = !!logo && (await oneInk(logo));
+  const plate = (logo && !mono && (await logoPlate(logo, areaLum))) || null;
+  const shown = logo && (mono ? await tint(logo, logoInk) : logo);
+  const logoInfo = shown && { src: `data:image/png;base64,${shown.toString("base64")}`, width: (await sharp(shown).metadata()).width ?? 200 };
 
   const [heading, body] = await Promise.all([loadFont(l.style.heading, 800), loadFont(l.style.body, 600)]);
   const overlay = <Overlay l={{ ...l, style: buttonOn(l) }} f={f} ink={ink} logoInk={logoInk} logo={logoInfo || null} plate={plate} fonts={{ heading: "Heading", body: "Body" }} />;
@@ -165,5 +168,5 @@ export async function render(l: Layers, a: { background: Buffer; product: Buffer
     ],
   });
   out.push({ input: new Resvg(svg).render().asPng() });
-  return { png: await sharp(bg).composite(out).png().toBuffer(), drawn: { ink, logoInk, plate } };
+  return { png: await sharp(bg).composite(out).png().toBuffer(), drawn: { ink, logoInk, plate, mono } };
 }

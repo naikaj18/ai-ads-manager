@@ -37,6 +37,13 @@ describe("layout", () => {
     expect(headlineSize("Made for every coffee run, commute and weekend away")).toBeLessThan(100);
   });
 
+  it("keeps a Poster's longest word in its column: a word can't wrap", () => {
+    // "commute." set at 216px in Inter ExtraBold measures 1053px; the column is 936px.
+    const size = headlineSize("Weekday commute.", frameOf({ composition: "poster" }));
+    expect(size).toBeLessThanOrEqual(168);
+    expect(size).toBeGreaterThanOrEqual(148);
+  });
+
   it("never lets the product overlap the text, the button or leave the frame, in every format", () => {
     for (const f of Object.values(FRAMES))
       for (const kind of ["cutout", "card"] as const)

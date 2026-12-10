@@ -7,7 +7,7 @@ import type { Json } from "@/adapters/db/types";
 import { safeFetch } from "@/adapters/safe-fetch";
 import { get, put } from "@/adapters/storage";
 import type { ProductImage } from "@/core/catalog";
-import { mix } from "@/core/color";
+import { contrast, mix } from "@/core/color";
 import { explain } from "@/core/errors";
 import type { Kit } from "@/core/kit";
 import type { Brief } from "@/features/brief";
@@ -44,6 +44,7 @@ import { aroundPrompt, backgroundPrompt, canvas, paintAround, paintBackground, p
 import { DESIGNS, detailBand, editorialPrint, findDetail, WARM } from "@/features/image/composition";
 import { critique } from "@/features/image/critic";
 import { findHero, type Hero } from "@/features/image/hero";
+import { untile } from "@/features/image/logo";
 import { cutout, fetchPhoto as loadPhoto } from "@/features/image/photo";
 import { prints } from "@/features/image/prints";
 import { revise } from "./revise";
@@ -56,7 +57,9 @@ async function ensureLogo(supabase: Db, workspaceId: string, brandId: string, ur
   try {
     const res = await safeFetch(url, {}, 10_000);
     if (!res.ok) throw new Error(`The logo's address answered HTTP ${res.status}.`);
-    const png = await sharp(Buffer.from(await res.arrayBuffer()), { density: 300 }).trim().resize({ height: 192, withoutEnlargement: true }).png().toBuffer();
+    // A tile behind the logo (an app icon) goes before trimming: trimmed, its edge would be the logo itself.
+    const flat = await untile(await sharp(Buffer.from(await res.arrayBuffer()), { density: 300 }).png().toBuffer());
+    const png = await sharp(flat).trim().resize({ height: 192, withoutEnlargement: true }).png().toBuffer();
     const path = `${workspaceId}/brands/${brandId}/logo.png`;
     await put(supabase, path, png);
     return { path, note: null };
@@ -172,6 +175,12 @@ export async function compose(l: Layers, photos: string[], product: string) {
   if (close) return { background: await canvas(brand, f), prints: await detailBand(close.buf, f.photo!), ai: false, layers: on(brand, { ...l, background: { ...l.background, source: close.src } }) };
   const poster: Layers = { ...l, composition: "poster", copy: { ...l.copy, headline: posterHeadline(l) }, background: { ...l.background, source: (l.composition === "poster" && source) || photos[0] } };
   const frame = frameOf(poster);
+  // A clean shot stands cut out below the headline, on a lighter field when it would vanish into the brand color (a black bag on black).
+  const cut = await recut();
+  if (cut) {
+    const field = contrast((await photoPalette(cut)).primary, brand) < 2 ? mix(brand, "#ffffff", 0.85) : brand;
+    return { background: await canvas(field, frame), prints: cut, ai: false, layers: on(field, { ...poster, background: { ...poster.background, card: "cutout" } }) };
+  }
   return { background: await canvas(brand, frame), prints: await editorialPrint(await fetchPhoto(poster.background.source!), frame.photo!), ai: false, layers: on(brand, poster) };
 }
 
@@ -245,8 +254,9 @@ export async function createAds(supabase: Db, campaignId: string) {
   const p = c.products;
   const kept = p?.hero as Hero | null;
   const [hero, logo] = await Promise.all([
-    // A hero taken from the product page before its photos were kept is found again, which keeps them.
-    p ? (kept && (p.images as ProductImage[]).some((i) => i.src === kept.src) ? kept : findHero(supabase, p)) : null,
+    // A hero taken from the product page before its photos were kept is found again, which keeps them; so is a card, which
+    // detection made since may cut out (a light grey studio backdrop).
+    p ? (kept?.kind === "cutout" && (p.images as ProductImage[]).some((i) => i.src === kept.src) ? kept : findHero(supabase, p)) : null,
     ensureLogo(supabase, c.workspace_id, c.brand_id, kit.logo?.value),
   ]);
   const { angles, moment } = c.brief as unknown as Brief;
