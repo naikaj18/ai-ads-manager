@@ -6,7 +6,7 @@ import { db, saved, type Db } from "@/adapters/db/server";
 import { guard } from "@/adapters/guard";
 import { signedUrls } from "@/adapters/storage";
 import { BACKDROPS, HIDDEN, keys, MAX_BLUR, TONES, type Layers } from "@/features/composer/layers";
-import { drawnOf, refine, restyle, retry, setPhoto } from "./generate";
+import { drawnOf, palettesOf, refine, restyle, retry, setPhoto } from "./generate";
 
 const id = z.string().uuid();
 const spot = z.object({ x: z.number().min(-2000).max(2000), y: z.number().min(-2000).max(2000), scale: z.number().min(0.4).max(2.5) }).optional();
@@ -107,6 +107,10 @@ export async function layoutOf(variantId: string) {
     ]);
     return { layers: { ...l, drawn }, background: urls.get(v.background_path)!, product: product ? (urls.get(product) ?? null) : null, logo: l.logo.path ? (urls.get(l.logo.path) ?? null) : null };
   });
+}
+
+export async function backdropPalettes(adId: string) {
+  return guard(async () => palettesOf(await db(), id.parse(adId)));
 }
 
 export async function retryAd(adId: string) {

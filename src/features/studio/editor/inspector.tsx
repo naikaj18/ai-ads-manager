@@ -3,7 +3,7 @@ import { AlignCenter, AlignLeft, AlignRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { OptionPicker } from "@/components/option-picker";
 import { readableOn } from "@/core/color";
-import { backdropSvg, buttonOn } from "@/features/composer/backdrop";
+import { backdropSvg, buttonOn, mainOf } from "@/features/composer/backdrop";
 import { BACKDROPS, blurOf, CARDS, FONTS, LOOKS, MAX_BLUR, TONES, type Box, type Hidden, type Layers, type TextLayer, type TextStyle } from "@/features/composer/layers";
 import { limits, targetOf, type Change, type Geometry, type LayerId } from "./geometry";
 import { LAYERS } from "./layers-panel";
@@ -266,12 +266,12 @@ export function Inspector({ l, drawn, id, change, g, sel, locked, logoFile }: Pr
                 preview={(b) => `data:image/svg+xml,${encodeURIComponent(backdropSvg({ ...l, background: { ...l.background, backdrop: b, canvas: undefined } }))}`}
               />
             </Field>
-            <Field label="Backdrop colors" hint="Photo and blended colors show once saved.">
+            <Field label="Backdrop colors">
               <OptionPicker key={l.background.tones ?? "brand"} label="Backdrop colors" options={TONES} defaultValue={l.background.tones ?? "brand"} onChange={(tones) => background({ tones: tones === "brand" ? undefined : tones })} />
             </Field>
           </>
         )}
-        <Color label="Solid color" value={l.background.canvas ?? l.background.color ?? "#ffffff"} onChange={(canvas) => background({ canvas })} />
+        <Color label="Solid color" value={l.background.canvas ?? (drawsBackdrop ? mainOf(l) : l.background.color) ?? "#ffffff"} onChange={(canvas) => background({ canvas })} />
         {l.background.canvas && (
           <button type="button" onClick={() => background({ canvas: undefined })} className="text-sm text-subtle hover:text-ink">
             Back to the ad&apos;s own background

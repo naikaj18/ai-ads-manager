@@ -19,6 +19,7 @@ import {
   CARDS,
   COMPOSITION_ORDER,
   HIDDEN,
+  keys,
   COMPOSITIONS,
   fitsScene,
   FRAMES,
@@ -36,6 +37,7 @@ import {
   type Hidden,
   type Layers,
   type Look,
+  type Palettes,
   type Tones,
 } from "@/features/composer/layers";
 import { mainOf } from "@/features/composer/backdrop";
@@ -359,6 +361,12 @@ async function paletteFor(supabase: Db, l: Layers, kit: Partial<Kit>, tones: Ton
   if (tones === "brand" || !l.product) return brand;
   const photo = await photoPalette(await get(supabase, l.product.path));
   return tones === "photo" ? photo : { primary: mix(brand.primary, photo.primary, 0.5), accent: photo.primary, secondary: brand.accent };
+}
+
+export async function palettesOf(supabase: Db, adId: string): Promise<Palettes> {
+  const { layers, kit } = await newest(supabase, adId, true);
+  const [brand, photo, blend] = await Promise.all(keys(TONES).map((t) => paletteFor(supabase, layers, kit, t)));
+  return { brand, photo, blend };
 }
 
 /** An ad in another style, one ad's or a preset, as a new version; none when it has that style already. */

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { lost } from "@/core/errors";
 import { same } from "@/core/same";
 import { backdropSvg } from "@/features/composer/backdrop";
-import type { Layers } from "@/features/composer/layers";
+import { toned, type Layers, type Palettes } from "@/features/composer/layers";
 import { PRESETS, styleOf, withStyle, type AdStyle } from "@/features/composer/style";
 import { brandPresets, savePreset, type SavedPreset } from "../actions";
 import type { Change } from "./geometry";
@@ -12,6 +12,7 @@ import { fontStack } from "./stage";
 
 interface Props {
   l: Layers;
+  palettes: Palettes | null;
   change: Change;
   campaignId: string;
   /** How many other ads the campaign has, and putting this ad's style on them. */
@@ -21,8 +22,8 @@ interface Props {
 }
 
 /** A look on a swatch: its backdrop as Studio draws it in this ad's colors, its name set as its headlines are. */
-function Swatch({ l, s, label, hint, on, pick }: { l: Layers; s: AdStyle; label: string; hint?: string; on: boolean; pick: () => void }) {
-  const look = withStyle({ ...l, composition: "studio" }, s);
+function Swatch({ l, palettes, s, label, hint, on, pick }: { l: Layers; palettes: Palettes | null; s: AdStyle; label: string; hint?: string; on: boolean; pick: () => void }) {
+  const look = toned(withStyle({ ...l, composition: "studio" }, s), l, palettes);
   const t = look.type?.headline;
   return (
     <button type="button" onClick={pick} aria-pressed={on} className={`overflow-hidden rounded-xl border text-left transition ${on ? "border-ink ring-2 ring-signal" : "border-line hover:border-ink"}`}>
@@ -38,7 +39,7 @@ function Swatch({ l, s, label, hint, on, pick }: { l: Layers; s: AdStyle; label:
 }
 
 /** Looks drawn in code from the brand's fonts and colors, the styles saved for the brand, and this ad's style on the others. */
-export function StylePanel({ l, change, campaignId, others, applyToOthers, busy }: Props) {
+export function StylePanel({ l, palettes, change, campaignId, others, applyToOthers, busy }: Props) {
   const [saved, setSaved] = useState<SavedPreset[] | string | null>(null);
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
@@ -64,7 +65,7 @@ export function StylePanel({ l, change, campaignId, others, applyToOthers, busy 
         {l.composition && l.composition !== "studio" && <p className="text-xs text-subtle">This ad keeps its photo layout: a look sets its type and grain, and Dark luxury, Bold brand or Spotlight its color too.</p>}
         <div className="grid grid-cols-2 gap-2">
           {Object.entries(PRESETS).map(([key, p]) => (
-            <Swatch key={key} l={l} s={p.style} label={p.label} hint={p.hint} on={same(withStyle(l, p.style), l)} pick={() => pick(p.style, key)} />
+            <Swatch key={key} l={l} palettes={palettes} s={p.style} label={p.label} hint={p.hint} on={same(withStyle(l, p.style), l)} pick={() => pick(p.style, key)} />
           ))}
         </div>
       </div>
@@ -81,7 +82,7 @@ export function StylePanel({ l, change, campaignId, others, applyToOthers, busy 
           <div className="grid grid-cols-2 gap-2">
             {saved.map((p) => (
               <div key={p.name} className="relative">
-                <Swatch l={l} s={p.style} label={p.name} on={same(withStyle(l, p.style), l)} pick={() => pick(p.style, `saved:${p.name}`)} />
+                <Swatch l={l} palettes={palettes} s={p.style} label={p.name} on={same(withStyle(l, p.style), l)} pick={() => pick(p.style, `saved:${p.name}`)} />
                 <button type="button" disabled={saving} onClick={() => keep(p.name, null)} aria-label={`Delete ${p.name}`} className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-md bg-card/90 text-subtle hover:text-ink">
                   <Trash2 className="size-3.5" />
                 </button>

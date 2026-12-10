@@ -8,9 +8,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { failure, lost, type Failed } from "@/core/errors";
 import { same } from "@/core/same";
 import { thumb } from "@/features/brief/candidate";
-import type { Box, Layers } from "@/features/composer/layers";
+import { toned, type Box, type Layers, type Palettes } from "@/features/composer/layers";
 import { styleOf } from "@/features/composer/style";
-import { applyPhoto, layoutOf, refineAd, restyleAds, setApproved } from "../actions";
+import { applyPhoto, backdropPalettes, layoutOf, refineAd, restyleAds, setApproved } from "../actions";
 import { busy, nameOf, type AdView } from "../types";
 import { changesOf } from "./changes";
 import { useGeometry, type Change, type LayerId } from "./geometry";
@@ -162,12 +162,13 @@ function Editor({ adId, data, photos, photo, busy, note, error, run, cancel, cam
   const [locked, setLocked] = useState(new Set<LayerId>());
   const [sel, setSel] = useState<Box | null>(null);
   const [ask, setAsk] = useState("");
+  const [palettes, setPalettes] = useState<Palettes | null>(null);
   const l = history.list[history.at];
   const change: Change = (fn, key) => {
     const merge = key === lastChange.current.key && Date.now() - lastChange.current.at < STEP_MS;
     lastChange.current = { key, at: Date.now() };
     setHistory((h) => {
-      const next = fn(h.list[h.at]);
+      const next = toned(fn(h.list[h.at]), base, palettes);
       if (same(next, h.list[h.at])) return h;
       const kept = h.list.slice(0, merge && h.at > 0 ? h.at : h.at + 1);
       return { list: [...kept, next], at: kept.length };
@@ -180,6 +181,12 @@ function Editor({ adId, data, photos, photo, busy, note, error, run, cancel, cam
   const id = shown.includes(selected) ? selected : "headline";
   const asked = changesOf(l, base);
   const dirty = Object.keys(asked).length > 0;
+
+  useEffect(() => {
+    backdropPalettes(adId)
+      .catch(lost)
+      .then((r) => (failure(r) ? console.error("backdrop palettes", failure(r)) : setPalettes(r as Palettes)));
+  }, [adId]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -230,7 +237,7 @@ function Editor({ adId, data, photos, photo, busy, note, error, run, cancel, cam
             ))}
           </div>
           {tab === "style" ? (
-            <StylePanel l={l} change={change} campaignId={campaignId} others={others.length} applyToOthers={applyToOthers} busy={!!busy} />
+            <StylePanel l={l} palettes={palettes} change={change} campaignId={campaignId} others={others.length} applyToOthers={applyToOthers} busy={!!busy} />
           ) : (
             <LayersPanel
               l={l}

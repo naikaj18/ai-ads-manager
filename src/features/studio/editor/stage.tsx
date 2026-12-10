@@ -19,7 +19,7 @@ export type Preview = ReturnType<typeof usePreview>;
  * renderer reads the real one.
  */
 export function usePreview(l: Layers, base: Layers, g: Geometry) {
-  const bgChanged = !same([l.background.backdrop, l.background.canvas, l.background.look], [base.background.backdrop, base.background.canvas, base.background.look]);
+  const bgChanged = !same([l.background.backdrop, l.background.canvas, l.background.look, l.background.palette], [base.background.backdrop, base.background.canvas, base.background.look, base.background.palette]);
   const drawnAd = l.composition === "studio" || (!l.composition && l.background.look === "plain");
   const solid = bgChanged && l.composition !== "studio" && l.background.canvas;
   const backdrop = ((g.photo && (g.prints || l.product?.kind === "cutout")) || (bgChanged && drawnAd && !solid)) && `data:image/svg+xml,${encodeURIComponent(backdropSvg(l))}`;

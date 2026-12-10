@@ -200,6 +200,14 @@ export const TONES: Record<Tones, { label: string; hint: string }> = {
   photo: { label: "Photo colors", hint: "The product's own" },
   blend: { label: "Blended", hint: "Brand and product mixed" },
 };
+/** A drawn backdrop's palette in each of its colors, worked out on the server so the editor can show a change before it's saved. */
+export type Palettes = Record<Tones, NonNullable<Layers["background"]["palette"]>>;
+
+/** l drawn in its colors: ref's palette when the colors are ref's, else that colors' palette once known. */
+export function toned(l: Layers, ref: Layers, p: Palettes | null): Layers {
+  const tones = l.background.tones ?? "brand";
+  return { ...l, background: { ...l.background, palette: tones === (ref.background.tones ?? "brand") ? ref.background.palette : (p?.[tones] ?? l.background.palette) } };
+}
 
 /** How the product is shown, on either look: on its own, or the store's photos as prints. */
 export type Card = "cutout" | "print" | "tilted" | "fan";

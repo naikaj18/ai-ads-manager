@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Layers } from "./layers";
+import { toned, type Layers, type Palettes } from "./layers";
 import { lookStyle, PRESETS, styleOf, TYPOGRAPHY, withStyle } from "./style";
 
 const ad = (over: Partial<Layers> = {}) =>
@@ -57,5 +57,17 @@ describe("lookStyle", () => {
   it("is the preset's own style, with whatever the planner chose instead", () => {
     expect(lookStyle({ preset: "luxe" })).toEqual(PRESETS.luxe.style);
     expect(lookStyle({ preset: "luxe", colors: "photo", typography: "heavy", texture: "none" })).toEqual({ ...PRESETS.luxe.style, tones: "photo", type: TYPOGRAPHY.heavy.type, grain: 0 });
+  });
+});
+
+describe("toned", () => {
+  const p = { brand: { primary: "#111111", accent: null, secondary: null }, photo: { primary: "#715135", accent: "#151c28", secondary: null }, blend: { primary: "#444444", accent: null, secondary: null } } as Palettes;
+  const base = ad();
+  const photo = ad({ background: { ...base.background, tones: "photo" } });
+
+  it("draws other colors in their palette, the saved colors in the saved palette, and keeps its own until palettes load", () => {
+    expect(toned(photo, base, p).background.palette).toEqual(p.photo);
+    expect(toned(ad({ background: { ...base.background, palette: p.photo } }), base, p).background.palette).toEqual(base.background.palette);
+    expect(toned(photo, base, null).background.palette).toEqual(photo.background.palette);
   });
 });
