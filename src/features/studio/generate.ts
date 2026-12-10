@@ -133,7 +133,7 @@ async function paintScene(supabase: Db, chosen: Layers, feedback: string[], phot
   if (look === "scene" && l.product?.kind === "cutout" && !l.product.bleed && !framed) {
     const product = await get(supabase, l.product.path);
     const { width = 1, height = 1 } = await sharp(product).metadata();
-    const box = l.place?.product ?? productBox(l.product, { width, height }, l.copy, f);
+    const box = l.place?.product ?? productBox(l.product, { width, height }, l, f);
     const painted = await paintAround(product, box, aroundPrompt(l.background.prompt, feedback, f, !l.hide?.includes("shadow")), f).catch(failed);
     if (painted) return { background: painted, prints: framed, ai: true, layers: { ...l, background: { ...l.background, grounded: true }, product: { ...l.product, box } } };
   } else if (look === "scene") {
@@ -337,6 +337,8 @@ export interface Refinement {
   offer?: string;
   /** From feedback: the parts left out, and a solid background color (null: the ad's own background again). */
   hide?: Hidden[];
+  /** The headline's and description's typography from the editor. */
+  type?: Layers["type"];
   canvas?: string | null;
 }
 
@@ -369,7 +371,7 @@ export async function refine(supabase: Db, adId: string, asked: Refinement) {
   };
   if (feedback) saved(await supabase.from("feedback").insert({ variant_id: parent.id, text: feedback }));
   const r = feedback ? await revise(own, await feedbackFor(supabase, adId), parent.kit.voice?.value ?? null) : null;
-  const { price, look: lookAsked, backdrop, tones, card, format, place, colors = {}, blur, offer, hide, canvas }: Refinement = {
+  const { price, look: lookAsked, backdrop, tones, card, format, place, colors = {}, blur, offer, hide, canvas, type }: Refinement = {
     ...r?.settings,
     ...Object.fromEntries(Object.entries(asked).filter(([, v]) => v !== undefined)),
   };
@@ -389,6 +391,7 @@ export async function refine(supabase: Db, adId: string, asked: Refinement) {
   const restyled = (Object.keys(colors) as (keyof typeof colors)[]).filter((k) => colors[k] !== parent.layers.style[k]);
   const reblurred = blur !== undefined && blur !== blurOf(parent.layers);
   const reoffered = offer !== undefined && offer !== (parent.layers.copy.offer ?? "");
+  const retyped = type !== undefined && !same(type, parent.layers.type ?? {});
   const hidden = hide ?? parent.layers.hide ?? [];
   const toggled = (Object.keys(HIDDEN) as Hidden[]).filter((p) => hidden.includes(p) !== !!parent.layers.hide?.includes(p));
   // New pixels: a canvas color, a backdrop or its colors, or shadows painted into the scene or the prints.
@@ -418,6 +421,7 @@ export async function refine(supabase: Db, adId: string, asked: Refinement) {
     // A button color the marketer chose is drawn as chosen.
     style: { ...own.style, ...colors, ...((colors.cta || colors.ctaText) && { ownButton: true }) },
     hide: hidden.length ? hidden : undefined,
+    type: retyped ? type : own.type,
   };
   const typed = [
     ...edited.map((k) => `Your ${k === "cta" ? "button text" : k}`),
@@ -432,6 +436,7 @@ export async function refine(supabase: Db, adId: string, asked: Refinement) {
     ...restyled.filter((k) => k === "heading" || k === "body").map((k) => `${k === "heading" ? "Headline" : "Body"} font: ${colors[k]}`),
     ...(reblurred ? [blur ? `Background blur ${blur}` : "Sharp background"] : []),
     ...(reoffered ? [offer ? "Your offer" : "Offer removed"] : []),
+    ...(retyped ? ["Your text styles"] : []),
     ...toggled.map((p) => `${HIDDEN[p]} ${hidden.includes(p) ? "removed" : "back"}`),
     ...(recanvased ? [canvas ? `Background color ${canvas}` : "Original background color"] : []),
   ];
@@ -446,6 +451,7 @@ export async function refine(supabase: Db, adId: string, asked: Refinement) {
       ...(restyled.length ? ["colors"] : []),
       ...(reblurred ? ["blur"] : []),
       ...(reoffered ? ["offer"] : []),
+      ...(retyped ? ["type"] : []),
     ];
     return track(supabase, "copy_edited", { adId, fields });
   }

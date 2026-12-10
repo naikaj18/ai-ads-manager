@@ -36,7 +36,7 @@ const Revision = z.object({
   format: z.enum(keys(FRAMES)).nullable().describe("Another placement, only when asked: interstitial (full screen), story, feed (4:5) or landscape (1.91:1). Otherwise null."),
   canvas: z.string().describe(`A solid background color as #rrggbb, or "default" for the ad's own background again. ${unasked}`),
   blur: z.number().nullable().describe(`The background's blur from 0 (sharp) to ${MAX_BLUR}, only when asked. Otherwise null.`),
-  colors: z.object({ text: hex, button: hex, buttonText: hex, logoName: hex.describe(`The brand name's color, only when there is no logo file. ${unasked}`) }),
+  colors: z.object({ text: hex, button: hex, buttonText: hex, logoName: hex.describe(`The logo's color: the brand name's, or a one-ink logo file's; never a logo file in its own colors. ${unasked}`) }),
   fonts: z.object({ headline: font, body: font.describe(`For the description and button. ${unasked}`) }),
   offer: z.string().nullable().describe("The badge above the headline: its new words when asked, empty to remove it. Otherwise null."),
   hide: z
@@ -45,7 +45,7 @@ const Revision = z.object({
   changes: z
     .array(z.string())
     .describe(
-      "0-4 lines on what you changed in the words, the background description and the product size, each at most 8 words, e.g. 'Softer studio lighting'. Nothing about the other settings: the app notes those itself. Describe the brief, never claim pixel results. When the newest feedback asks for what can't be done here, one line on where: moving or resizing the logo, copy or button by dragging in Edit layout, another product photo in the photo picker.",
+      "0-4 lines on what you changed in the words, the background description and the product size, each at most 8 words, e.g. 'Softer studio lighting'. Nothing about the other settings: the app notes those itself. Describe the brief, never claim pixel results. When the newest feedback asks for what can't be done here, one line on where: moving or resizing the logo, copy or button by dragging in the editor, another product photo in the photo picker.",
     ),
 });
 
@@ -85,7 +85,7 @@ export async function revise(l: Layers, feedback: string[], voice: string | null
       format: l.format ?? "interstitial",
       canvas: l.background.canvas ?? "default",
       blur: blurOf(l),
-      colors: { text: l.style.ink ?? "automatic", button: l.style.cta, buttonText: l.style.ctaText, logoName: l.logo.path ? "a logo file" : (l.style.logoInk ?? "automatic") },
+      colors: { text: l.style.ink ?? "automatic", button: l.style.cta, buttonText: l.style.ctaText, logoName: l.logo.path && !l.drawn?.mono ? "a logo file in its own colors" : (l.style.logoInk ?? "automatic") },
       fonts: { headline: l.style.heading, body: l.style.body },
       hide: l.hide ?? [],
       feedback,

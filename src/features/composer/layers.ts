@@ -227,11 +227,24 @@ export interface Box {
 }
 
 /** Parts the marketer can leave out: shadow is every drop shadow (under the product or its prints, and the button's). */
-export type Hidden = "logo" | "price" | "shadow";
-export const HIDDEN: Record<Hidden, string> = { logo: "Logo", price: "Price tag", shadow: "Shadows" };
+export type Hidden = "logo" | "headline" | "description" | "product" | "price" | "cta" | "shadow";
+export const HIDDEN: Record<Hidden, string> = { logo: "Logo", headline: "Headline", description: "Subheadline", product: "Product", price: "Price tag", cta: "Button", shadow: "Shadows" };
 
-/** The parts drawn in code that the marketer can drag and resize. */
-export type Part = "logo" | "copy" | "cta";
+/** The parts drawn in code that the marketer can drag and resize. The description moves with the copy until it is placed on its own. */
+export type Part = "logo" | "copy" | "description" | "cta";
+
+/** A text layer's typography as the marketer set it in the editor; what's missing is the format's. Size in frame pixels, tracking in ems. */
+export interface TextStyle {
+  size?: number;
+  weight?: 400 | 500 | 600 | 700 | 800 | 900;
+  align?: "start" | "center" | "end";
+  leading?: number;
+  tracking?: number;
+  ink?: string;
+}
+export type TextLayer = "headline" | "description";
+/** Fonts the editor offers besides the brand's: on Google Fonts in every weight from 400 to 800. */
+export const FONTS = ["Inter", "DM Sans", "Manrope", "Poppins", "Montserrat", "Outfit", "Sora", "Archivo", "Playfair Display", "Fraunces"];
 /** Where a part was dragged (its top-left, in frame pixels) and its size against the format's layout. */
 export interface Spot {
   x: number;
@@ -291,6 +304,8 @@ export interface Layers {
   style: { heading: string; body: string; cta: string; ctaText: string; ink?: string; logoInk?: string; ownButton?: boolean };
   /** Parts the marketer asked to leave out. */
   hide?: Hidden[];
+  /** The headline's and description's typography from the editor. */
+  type?: Partial<Record<TextLayer, TextStyle>>;
   /** Where the marketer moved things in the editor. A part not here sits where the format puts it. */
   place?: Partial<Record<Part, Spot>> & { product?: Box };
   /** What the renderer picked from the background (text color, logo backing), kept so the editor shows the same. A one-ink logo is drawn in logoInk. */
@@ -380,14 +395,14 @@ export const tidyHeadline = (headline: string) => headline.replace(/\n(?=\S+$)/,
 export function fitsScene(l: Layers, painted: Layers) {
   const f = frameOf(l);
   const moved = !!l.place?.product && !same(l.place.product, painted.product?.box);
-  const clear = f.product.top !== null || !!l.place?.copy || textBottom(l.copy, f) + TEXT_GAP <= (l.product?.box?.top ?? Infinity);
+  const clear = f.product.top !== null || !!l.place?.copy || textBottom(l, f) + TEXT_GAP <= (l.product?.box?.top ?? Infinity);
   return !painted.background.grounded || (l.product?.scale === painted.product?.scale && !moved && clear);
 }
 
 /** The copy block as drawn: where the marketer placed it, or where the format puts it. */
 export function copyBlock(l: Layers) {
   const f = frameOf(l);
-  const height = textBottom(l.copy, f) - f.textTop;
+  const height = textBottom(l, f) - f.textTop;
   const s = l.place?.copy ?? { x: f.margin, y: f.copyArea ? Math.round((f.copyArea[0] + f.copyArea[1] - height) / 2) : f.textTop, scale: 1 };
   return { ...s, width: f.textW * s.scale, bottom: s.y + height * s.scale };
 }
@@ -405,12 +420,21 @@ export function headlineSize(text: string, f: Frame = INTERSTITIAL) {
   return f.sizes.find((size) => headlineLines(text, size, f) <= 3 && headlineLines(text, size, f) * size <= f.maxHeadline && word * size <= f.textW) ?? f.sizes.at(-1)!;
 }
 
-/** Where the text block ends: the product is sized to the space between it and the surface. */
-export function textBottom(copy: Layers["copy"], f: Frame = INTERSTITIAL) {
-  const size = headlineSize(copy.headline, f);
-  const descLines = copy.description && !f.headlineOnly ? Math.ceil((copy.description.length * f.body * 0.5) / f.textW) : 0;
+/** What the text's height depends on: the copy, its typography, and whether the description was placed on its own. */
+type Text = Pick<Layers, "copy"> & Partial<Pick<Layers, "type" | "place">>;
+/** The headline's size: the marketer's, else the largest that fits. */
+export const headlineOf = (t: Text, f: Frame) => t.type?.headline?.size ?? headlineSize(t.copy.headline, f);
+/** The description's size: the marketer's, else the format's. */
+export const bodyOf = (t: Text, f: Frame) => t.type?.description?.size ?? f.body;
+
+/** Where the text block ends: the product is sized to the space between it and the surface. A description placed on its own isn't in it. */
+export function textBottom(t: Text, f: Frame = INTERSTITIAL) {
+  const { copy, type } = t;
+  const [size, body] = [headlineOf(t, f), bodyOf(t, f)];
+  const descLines = copy.description && !f.headlineOnly && !t.place?.description ? Math.ceil((copy.description.length * body * 0.5) / f.textW) : 0;
   const offer = copy.offer ? offerBadge(f).height + offerBadge(f).gap : 0;
-  return f.textTop + offer + headlineLines(copy.headline, size, f) * size + (descLines ? Math.round(f.body * 0.67) + descLines * Math.round(f.body * 1.24) : 0);
+  const headline = headlineLines(copy.headline, size, f) * size * (type?.headline?.leading ?? 1);
+  return f.textTop + offer + headline + (descLines ? Math.round(body * 0.67) + descLines * Math.round(body * (type?.description?.leading ?? 1.24)) : 0);
 }
 
 /** The offer badge above the headline, sized by the format's body text. */
@@ -438,12 +462,12 @@ export function focusOf(l: Layers, box: Box) {
  * Product box: standing on the frame's surface (a card floats a little higher), as large as the room allows. It never
  * overlaps the text: a larger scale only grows a product that is limited by width.
  */
-export function productBox(p: NonNullable<Layers["product"]>, size: { width: number; height: number }, copy: Layers["copy"], f: Frame = INTERSTITIAL) {
+export function productBox(p: NonNullable<Layers["product"]>, size: { width: number; height: number }, t: Text, f: Frame = INTERSTITIAL) {
   const card = p.kind === "card";
   if (card && f.photo) return f.photo;
   // A model cut off at the thighs runs off the bottom, except where the copy sits below the product (Spotlight): there it stands behind the copy's band.
   const base = p.bleed && !card && f.align !== "start" ? f.h : f.product.base - (card ? 20 : 0);
-  const room = base - (f.product.top ?? textBottom(copy, f) + TEXT_GAP);
+  const room = base - (f.product.top ?? textBottom(t, f) + TEXT_GAP);
   // Beside the copy, it never reaches into the copy's column.
   const left = f.layout === "side" ? f.margin + f.textW + TEXT_GAP : 0;
   const widest = Math.min(f.product.maxW * (card ? 860 / 760 : 1) * p.scale, 2 * Math.min(f.product.cx - left, f.w - f.product.cx));

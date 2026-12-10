@@ -31,9 +31,10 @@ const fetched = (family: string, weight: number) => {
 export const onGoogleFonts = async (family: string) => (await fetched(family, 800)) !== null;
 
 /** The brand font when Google Fonts has it, otherwise the bundled Inter. Never fails. */
-export async function loadFont(family: string, weight: 600 | 800): Promise<ArrayBuffer> {
+export async function loadFont(family: string, weight: number): Promise<ArrayBuffer> {
   const font = await fetched(family, weight);
   if (font) return font;
-  const file = await readFile(path.join(FALLBACK_DIR, `Inter-${weight}.ttf`));
+  // Inter is bundled in two weights: the nearer one.
+  const file = await readFile(path.join(FALLBACK_DIR, `Inter-${weight >= 700 ? 800 : 600}.ttf`));
   return file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer;
 }
