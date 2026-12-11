@@ -283,7 +283,7 @@ function Editor({ adId, data, photos, photo, busy, note, error, run, cancel, cam
           }}
         >
           <Sparkles className="size-4 shrink-0 text-signal" aria-hidden />
-          <input value={ask} onChange={(e) => setAsk(e.target.value)} maxLength={500} disabled={!!busy} aria-label="Edit with AI" placeholder="Edit with AI, e.g. make the headline shorter" className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
+          <input value={ask} onChange={(e) => setAsk(e.target.value)} maxLength={500} disabled={!!busy} aria-label="Edit with AI" placeholder="Edit this with AI, e.g. change the background to something Christmassy" className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
           <button disabled={!!busy || !ask.trim()} className="rounded-full bg-ink px-4 py-1.5 text-sm text-paper disabled:opacity-40">
             Ask AI
           </button>

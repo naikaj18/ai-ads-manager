@@ -92,7 +92,7 @@ export function CreativeDirector({ campaignId, initialMessages, intro, steps }: 
         </div>
         <PromptInput onSubmit={({ text }) => send(text)}>
           <PromptInputBody>
-            <PromptInputTextarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Give feedback…" />
+            <PromptInputTextarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Edit the ads with AI, e.g. change the background to something Christmassy" />
           </PromptInputBody>
           <PromptInputFooter className="justify-end">
             <PromptInputSubmit status={status} onStop={stop} disabled={!text.trim() && idle} />
