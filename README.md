@@ -77,7 +77,7 @@ You need Node 24, a Supabase project, a Vercel AI Gateway key and a Firecrawl ke
 
 ```bash
 npm install
-cp .env.example .env.local        # fill in the five values
+cp .env.example .env.local        # fill in the values; the backup Firecrawl key is optional
 supabase link --project-ref <your-project-ref>
 supabase db push                  # tables, policies and the private "ads" bucket
 npm run dev                       # http://localhost:3000
@@ -90,7 +90,7 @@ npm run build                     # production build
 
 ## Deploy
 
-The app is a Vercel project in region `sfo1`. A push to `main` deploys production; other branches get preview URLs. Set the five variables from `.env.example` in the Vercel project.
+The app is a Vercel project in region `sfo1`. A push to `main` deploys production; other branches get preview URLs. Set the variables from `.env.example` in the Vercel project. `FIRECRAWL_BACKUP_API_KEY` is optional: when the main Firecrawl key runs out of credit, requests switch to it.
 
 ## More
 
