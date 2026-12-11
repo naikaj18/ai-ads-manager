@@ -17,7 +17,12 @@ export interface Hero {
   path: string;
   /** Every clean photo cuts the product off at its edge (apparel on a model, cropped at the thighs). */
   bleed?: boolean;
+  /** The marketer's own pick: kept as is, never found again. */
+  picked?: boolean;
 }
+
+/** A saved hero the ads use as is: the marketer's pick, or a cut-out of one of the product's photos (others are found again). */
+export const keeps = (hero: Hero | null, images: ProductImage[]): hero is Hero => !!hero && (!!hero.picked || (hero.kind === "cutout" && images.some((i) => i.src === hero.src)));
 
 const MAX_PHOTOS = 8;
 /** Narrower photos are listing thumbnails (stores without a product feed): too soft for an ad. */
@@ -76,7 +81,13 @@ export async function findHero(supabase: Db, product: { id: string; workspace_id
   const png = clean.length
     ? await sharp(await cutout(best.buf)).resize({ width: 1000, height: 1200, fit: "inside", withoutEnlargement: true }).png().toBuffer()
     : await sharp(best.buf).resize({ width: 900, withoutEnlargement: true }).png().toBuffer();
-  const hero: Hero = { src: best.src, kind: clean.length ? "cutout" : "card", bleed: clean.length > 0 && !whole.length, path: `${product.workspace_id}/products/${product.id}/hero-${Date.now().toString(36)}.png` };
+  const hero: Hero = {
+    src: best.src,
+    kind: clean.length ? "cutout" : "card",
+    bleed: clean.length > 0 && !whole.length,
+    path: `${product.workspace_id}/products/${product.id}/hero-${Date.now().toString(36)}.png`,
+    ...(chosen && { picked: true }),
+  };
   await put(supabase, hero.path, png);
   if (save)
     await supabase
