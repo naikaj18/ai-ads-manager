@@ -49,13 +49,17 @@ export const galleryFormat = {
   schema: { type: "object", properties: { images: { type: "array", items: { type: "string" } } } },
 };
 
+/** The backup key, when set, takes over a request the main key has no credit left for (402). */
 export async function scrape(url: string, formats: unknown[], timeoutMs = 60_000): Promise<Page> {
-  const res = await fetch("https://api.firecrawl.dev/v2/scrape", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${env.FIRECRAWL_API_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ url, formats, onlyMainContent: false, timeout: timeoutMs - 5_000 }),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
+  const call = (key: string) =>
+    fetch("https://api.firecrawl.dev/v2/scrape", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ url, formats, onlyMainContent: false, timeout: timeoutMs - 5_000 }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  let res = await call(env.FIRECRAWL_API_KEY);
+  if (res.status === 402 && env.FIRECRAWL_BACKUP_API_KEY) res = await call(env.FIRECRAWL_BACKUP_API_KEY);
   const body = await res.json().catch(() => ({}));
   if (!res.ok || !body.success) throw new Error(`Firecrawl ${res.status}: ${body.error ?? "scrape failed"}`);
   return body.data;
