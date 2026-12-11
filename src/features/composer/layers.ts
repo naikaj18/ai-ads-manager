@@ -4,15 +4,7 @@ import { same } from "@/core/same";
 
 /** Space between the last line of copy and the top of the product. */
 export const TEXT_GAP = 40;
-/**
- * Default blur of the scene (Gaussian sigma, frame pixels): behind a framed photo (atmosphere), behind a model running off
- * the bottom (a portrait's depth of field), and beyond a product standing in the scene (the ground it stands on stays sharp).
- */
-export const CARD_BLUR = 24;
-export const PORTRAIT_BLUR = 10;
-export const SCENE_BLUR = 12;
-/** Behind the store's photo once the marketer asked for something in the scene: light enough to recognize it. */
-export const ASKED_BLUR = 6;
+/** The most blur (Gaussian sigma, frame pixels) the marketer can put on the scene. */
 export const MAX_BLUR = 30;
 /** Inside this share of the focus ellipse the scene is fully sharp; it blurs out toward the edge. */
 export const FOCUS_SHARP = 0.45;
@@ -465,14 +457,8 @@ export const offerBadge = (f: Frame) => ({ height: Math.round(f.body * 1.4), gap
 /** The store's photos shown as prints instead of the product on its own. A brand ad has none. */
 export const printed = (l: { product: object | null; background: { card?: Card } }) => !!l.product && !!l.background.card && l.background.card !== "cutout";
 
-/** The scene's blur: the marketer's, otherwise the default for how the product sits in it. A brand color or a brand ad stays sharp. */
-export function blurOf(l: Layers) {
-  if (l.background.blur !== undefined) return l.background.blur;
-  if (l.composition) return 0;
-  if (l.background.look === "photo") return l.product?.kind === "cutout" || l.background.card ? 0 : CARD_BLUR;
-  if (l.background.look === "plain" || !l.product) return 0;
-  return l.product.kind === "card" || printed(l) ? CARD_BLUR : l.product.bleed ? PORTRAIT_BLUR : SCENE_BLUR;
-}
+/** The scene's blur: sharp until the marketer asks for some. */
+export const blurOf = (l: Layers) => l.background.blur ?? 0;
 
 /** Where the scene stays sharp: the ground around a product standing in it. None for a card or a model running off the bottom. */
 export function focusOf(l: Layers, box: Box) {
