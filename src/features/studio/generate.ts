@@ -46,7 +46,7 @@ import { render } from "@/features/composer/render";
 import { aroundPrompt, backgroundPrompt, canvas, paintAround, paintBackground, photoPalette, plainBackground } from "@/features/image/background";
 import { DESIGNS, detailBand, editorialPrint, findDetail, WARM } from "@/features/image/composition";
 import { critique } from "@/features/image/critic";
-import { findHero, type Hero } from "@/features/image/hero";
+import { findHero, keeps, type Hero } from "@/features/image/hero";
 import { untile } from "@/features/image/logo";
 import { cutout, fetchPhoto as loadPhoto } from "@/features/image/photo";
 import { prints } from "@/features/image/prints";
@@ -262,8 +262,8 @@ export async function createAds(supabase: Db, campaignId: string) {
   const kept = p?.hero as Hero | null;
   const [hero, logo] = await Promise.all([
     // A hero taken from the product page before its photos were kept is found again, which keeps them; so is a card, which
-    // detection made since may cut out (a light grey studio backdrop).
-    p ? (kept?.kind === "cutout" && (p.images as ProductImage[]).some((i) => i.src === kept.src) ? kept : findHero(supabase, p)) : null,
+    // detection made since may cut out (a light grey studio backdrop). The marketer's pick never is.
+    p ? (keeps(kept, p.images as ProductImage[]) ? kept : findHero(supabase, p)) : null,
     ensureLogo(supabase, c.workspace_id, c.brand_id, kit.logo?.value),
   ]);
   const brief = c.brief as unknown as Brief;
