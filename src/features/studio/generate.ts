@@ -14,7 +14,6 @@ import { lookOf, type Brief } from "@/features/brief";
 import { same } from "@/core/same";
 import {
   BACKDROPS,
-  ASKED_BLUR,
   blurOf,
   CARDS,
   COMPOSITION_ORDER,
@@ -490,16 +489,13 @@ export async function refine(supabase: Db, adId: string, asked: Refinement) {
     return track(supabase, "copy_edited", { adId, fields });
   }
   // Compositions are drawn in code: one whose background must be painted becomes an AI-scene ad, painted around a clean
-  // cut-out of the product when there is one so the scene shows beside it. What the marketer asked to see behind a store
-  // photo is blurred lightly enough to recognize.
+  // cut-out of the product when there is one so the scene shows beside it.
   const flat = r.repaint && layers.composition ? layers.composition : null;
-  const background = { ...layers.background, prompt: r.scene, ...(flat && { look: "scene" as const, card: layers.product?.kind === "cutout" ? ("cutout" as const) : layers.background.card }) };
-  const blurAsked = r.scene !== layers.background.prompt && (background.look ?? "scene") === "scene" && background.blur === undefined && printed({ ...layers, background });
   layers = {
     ...layers,
     copy: { ...layers.copy, headline: r.headline, description: r.description, cta: r.cta },
     price: repriced ? layers.price : r.price,
-    background: { ...background, ...(blurAsked && { blur: ASKED_BLUR }) },
+    background: { ...layers.background, prompt: r.scene, ...(flat && { look: "scene" as const, card: layers.product?.kind === "cutout" ? ("cutout" as const) : layers.background.card }) },
     composition: flat ? undefined : layers.composition,
     product: layers.product && { ...layers.product, scale: r.productScale },
     // A new product size replaces where the marketer put the product.

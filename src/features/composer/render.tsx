@@ -122,7 +122,7 @@ export async function render(l: Layers, a: { background: Buffer; product: Buffer
   const scene = await sharp(backdrop).resize(f.w, f.h, { fit: "cover" }).png().toBuffer();
   const size = productImage && (await sharp(productImage).metadata());
   const box = l.product && kind && size ? (l.place?.product ?? l.product.box ?? productBox({ ...l.product, kind }, { width: size.width ?? 1, height: size.height ?? 1 }, l, f)) : null;
-  // A framed photo's backdrop becomes atmosphere, a portrait's background goes soft, and a scene blurs beyond the ground the product stands on.
+  // The marketer's blur: a scene blurs beyond the ground the product stands on, anything else all over.
   const sigma = blurOf(l);
   const focus = box && focusOf(l, box);
   const blurred = sigma ? sharp(scene).blur(sigma) : null;

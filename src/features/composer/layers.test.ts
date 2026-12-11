@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   blurOf,
-  CARD_BLUR,
   COMPOSITIONS,
   posterHeadline,
   copyBlock,
@@ -14,7 +13,6 @@ import {
   planLayers,
   priceTag,
   productBox,
-  SCENE_BLUR,
   textBottom,
   tidyHeadline,
   type Composition,
@@ -124,12 +122,12 @@ describe("blurOf and focusOf", () => {
   const scene = { background: { prompt: "", path: "s", color: "#fff", look: "scene" as const, grounded: true }, product } as Layers;
   const box = { left: 100, top: 800, width: 400, height: 600 };
 
-  it("blurs a scene by default, a framed photo or prints more, a brand-color ad never, and the marketer's value wins", () => {
-    expect(blurOf(scene)).toBe(SCENE_BLUR);
-    expect(blurOf({ ...scene, product: { ...product, kind: "card" } })).toBe(CARD_BLUR);
-    expect(blurOf({ ...scene, background: { ...scene.background, card: "fan" } })).toBe(CARD_BLUR);
-    expect(blurOf({ ...scene, background: { ...scene.background, look: "plain" } })).toBe(0);
-    expect(blurOf({ ...scene, background: { ...scene.background, blur: 0 } })).toBe(0);
+  it("keeps every background sharp until the marketer asks for blur", () => {
+    expect(blurOf(scene)).toBe(0);
+    expect(blurOf({ ...scene, product: { ...product, kind: "card" } })).toBe(0);
+    expect(blurOf({ ...scene, background: { ...scene.background, card: "fan" } })).toBe(0);
+    expect(blurOf({ ...scene, product: { ...product, bleed: true } })).toBe(0);
+    expect(blurOf({ ...scene, background: { ...scene.background, blur: 12 } })).toBe(12);
   });
 
   it("keeps the ground under a standing cut-out sharp, and only there", () => {
