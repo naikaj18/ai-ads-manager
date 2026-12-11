@@ -31,7 +31,7 @@ export function StoreForm({ initialUrl, examples }: Props) {
           required
           placeholder="Enter your store URL"
           aria-label="Store URL"
-          className="min-w-0 flex-1 bg-transparent py-2 text-lg outline-none placeholder:text-subtle"
+          className="min-w-0 flex-1 bg-transparent py-2 text-lg outline-none placeholder:text-subtle autofill:shadow-[inset_0_0_0_100px_var(--color-card)]"
         />
         <button disabled={pending} className="flex items-center gap-1 rounded-full bg-ink px-5 py-3 font-medium text-white transition hover:bg-black disabled:opacity-60">
           {pending ? "Starting…" : "Create ads"} <ArrowUpRight className="size-4" aria-hidden />
